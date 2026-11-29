@@ -1,0 +1,378 @@
+"""Memgraph persistence for sourced RDF statements and evidence vectors.
+
+Memgraph is the working graph and vector store. Django keeps administrative
+state and a source-list read model. All Cypher queries use bound parameters.
+"""
+
+import hashlib
+import json
+import os
+from dataclasses import dataclass, replace
+
+from neo4j import GraphDatabase
+from rdflib import BNode, Literal, URIRef
+
+
+VECTOR_INDEX = 'evidence_embedding'
+VECTOR_DIMENSION = int(os.environ.get('NOESIS_EMBEDDING_DIMENSIONS', '3072'))
+LABELS = ('Tenant', 'OntologyVersion', 'OntologyTerm', 'SourceRevision',
+          'Evidence', 'Entity', 'Statement', 'Claim')
+
+
+def key_for(*parts):
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class RDFStatement:
+    subject: str
+    predicate: str
+    object: str
+    object_is_literal: bool
+    datatype_iri: str = ''
+    language: str = ''
+    subject_kind: str = 'iri'
+    object_kind: str = 'iri'
+    blank_node_scope: str = ''
+
+    def __post_init__(self):
+        if self.subject_kind not in ('iri', 'bnode') or self.object_kind not in ('iri', 'bnode', 'literal'):
+            raise ValueError('Unsupported RDF term kind.')
+        if self.object_is_literal != (self.object_kind == 'literal'):
+            raise ValueError('Literal flag and RDF object kind disagree.')
+        if self.object_kind != 'literal' and (self.datatype_iri or self.language):
+            raise ValueError('Only an RDF literal can have a datatype or language.')
+        if self.datatype_iri and self.language:
+            raise ValueError('An RDF literal cannot have both a datatype and language.')
+
+    @classmethod
+    def from_terms(cls, subject, predicate, obj):
+        if not isinstance(subject, (URIRef, BNode)) or not isinstance(predicate, URIRef):
+            raise TypeError('RDF subject must be an IRI or blank node; predicate must be an IRI.')
+        subject_kind = 'bnode' if isinstance(subject, BNode) else 'iri'
+        if isinstance(obj, URIRef):
+            return cls(str(subject), str(predicate), str(obj), False,
+                       subject_kind=subject_kind)
+        if isinstance(obj, BNode):
+            return cls(str(subject), str(predicate), str(obj), False,
+                       subject_kind=subject_kind, object_kind='bnode')
+        if isinstance(obj, Literal):
+            return cls(str(subject), str(predicate), str(obj), True,
+                       str(obj.datatype or ''), obj.language or '',
+                       subject_kind, 'literal')
+        raise TypeError('Unsupported RDF object term.')
+
+    def to_terms(self, scoped=False):
+        def blank(value):
+            identifier = (key_for(self.blank_node_scope, value)
+                          if scoped and self.blank_node_scope else value)
+            return BNode(identifier)
+
+        if self.object_kind == 'literal':
+            obj = Literal(self.object, lang=self.language or None,
+                          datatype=URIRef(self.datatype_iri) if self.datatype_iri else None,
+                          normalize=False)
+        elif self.object_kind == 'bnode':
+            obj = blank(self.object)
+        else:
+            obj = URIRef(self.object)
+        subject = blank(self.subject) if self.subject_kind == 'bnode' else URIRef(self.subject)
+        return subject, URIRef(self.predicate), obj
+
+    @property
+    def key(self):
+        return key_for(self.subject, self.predicate, self.object,
+                       self.object_is_literal, self.datatype_iri, self.language,
+                       self.subject_kind, self.object_kind, self.blank_node_scope)
+
+
+@dataclass(frozen=True)
+class EvidenceRecord:
+    line_number: int
+    text: str
+    anchor: str
+    mapped: bool
+    embedding: list[float]
+    statement: RDFStatement | None = None
+
+
+@dataclass(frozen=True)
+class EvidenceView:
+    line_number: int
+    text: str
+    anchor: str
+    mapped: bool
+
+
+@dataclass(frozen=True)
+class OntologyView:
+    number: int
+
+
+@dataclass(frozen=True)
+class SourceView:
+    source_id: str
+    revision: str
+    canonical_url: str
+
+
+@dataclass(frozen=True)
+class ClaimView:
+    statement: RDFStatement
+    evidence: EvidenceView
+    ontology_version: OntologyView
+    source_revision: SourceView
+    status: str = 'extracted'
+
+
+def _driver():
+    return GraphDatabase.driver(os.environ.get('NOESIS_MEMGRAPH_URI', 'bolt://127.0.0.1:7687'), auth=None)
+
+
+def _statement_from_row(row):
+    return RDFStatement(row['subject'], row['predicate'], row['object'],
+                        row['object_is_literal'], row['datatype_iri'], row['language'],
+                        row['subject_kind'], row['object_kind'], row['blank_node_scope'])
+
+
+def _claim_from_row(row):
+    return ClaimView(
+        _statement_from_row(row),
+        EvidenceView(row['line_number'], row['text'], row['anchor'], True),
+        OntologyView(row['ontology_number']),
+        SourceView(row['source_id'], row['revision'], row['canonical_url']),
+        row['status'],
+    )
+
+
+CLAIM_FIELDS = '''st.subject_value AS subject, st.subject_kind AS subject_kind,
+st.predicate_iri AS predicate, st.object_kind AS object_kind,
+st.blank_node_scope AS blank_node_scope,
+st.object_value AS object, st.object_is_literal AS object_is_literal,
+st.datatype_iri AS datatype_iri, st.language AS language,
+e.line_number AS line_number, e.text AS text, e.anchor AS anchor,
+o.number AS ontology_number, r.source_id AS source_id,
+r.revision AS revision, r.canonical_url AS canonical_url, c.status AS status'''
+
+
+class GraphStore:
+    def vector_index_info(self):
+        with _driver() as driver, driver.session() as session:
+            return next((row.data() for row in session.run('SHOW VECTOR INDEX INFO')
+                         if row['index_name'] == VECTOR_INDEX), None)
+
+    def ensure_schema(self):
+        with _driver() as driver, driver.session() as session:
+            existing = {row['label'] for row in session.run('SHOW CONSTRAINT INFO')
+                        if row['constraint type'] == 'unique' and row['properties'] == ['key']}
+            for label in LABELS:
+                if label not in existing:
+                    session.run(f'CREATE CONSTRAINT ON (n:{label}) ASSERT n.key IS UNIQUE').consume()
+            indexes = {row['index_name']: row for row in session.run('SHOW VECTOR INDEX INFO')}
+            if VECTOR_INDEX not in indexes:
+                session.run("CREATE VECTOR INDEX evidence_embedding ON :Evidence(embedding) "
+                            f"WITH CONFIG {{'dimension': {VECTOR_DIMENSION}, "
+                            "'capacity': 10000, 'metric': 'cos'}").consume()
+            elif indexes[VECTOR_INDEX]['dimension'] != VECTOR_DIMENSION:
+                raise RuntimeError('Memgraph evidence vector index has the wrong dimension.')
+
+    def write_revision(self, tenant, ontology, item, terms, evidence):
+        self.ensure_schema()
+        tenant_key = str(tenant.graph_id)
+        ontology_key = key_for(tenant_key, 'ontology', ontology.number)
+        revision_key = key_for(tenant_key, item.source_id, item.revision)
+
+        def write(tx):
+            existing = tx.run('MATCH (r:SourceRevision {key: $key}) RETURN r.ingested AS ingested',
+                              key=revision_key).single()
+            if existing and existing['ingested']:
+                return False
+            tx.run('MERGE (t:Tenant {key: $key}) SET t.slug = $slug',
+                   key=tenant_key, slug=tenant.slug).consume()
+            tx.run('''MATCH (t:Tenant {key: $tenant_key})
+                MERGE (o:OntologyVersion {key: $key})
+                SET o.number = $number, o.name = $name, o.tenant_key = $tenant_key
+                MERGE (t)-[:HAS_ONTOLOGY]->(o)''',
+                   tenant_key=tenant_key, key=ontology_key, number=ontology.number,
+                   name=ontology.name).consume()
+            for iri, kind in terms:
+                tx.run('''MATCH (o:OntologyVersion {key: $ontology_key})
+                    MERGE (term:OntologyTerm {key: $key})
+                    SET term.iri = $iri, term.kind = $kind, term.tenant_key = $tenant_key
+                    MERGE (o)-[:DECLARES]->(term)''',
+                       ontology_key=ontology_key, key=key_for(ontology_key, iri),
+                       iri=iri, kind=kind, tenant_key=tenant_key).consume()
+            # A new source revision removes obsolete derived claims and vectors.
+            tx.run('''MATCH (r:SourceRevision {tenant_key: $tenant_key, source_id: $source_id})
+                WHERE r.key <> $revision_key
+                MATCH (r)-[:HAS_CLAIM]->(c:Claim) DETACH DELETE c''',
+                   tenant_key=tenant_key, source_id=item.source_id,
+                   revision_key=revision_key).consume()
+            tx.run('''MATCH (r:SourceRevision {tenant_key: $tenant_key, source_id: $source_id})
+                WHERE r.key <> $revision_key
+                MATCH (r)-[:HAS_EVIDENCE]->(e:Evidence) SET e.active = false''',
+                   tenant_key=tenant_key, source_id=item.source_id,
+                   revision_key=revision_key).consume()
+            tx.run('''MATCH (t:Tenant {key: $tenant_key})
+                MERGE (r:SourceRevision {key: $key})
+                SET r.tenant_key = $tenant_key, r.source_id = $source_id,
+                    r.revision = $revision, r.title = $title,
+                    r.content = $content, r.canonical_url = $canonical_url,
+                    r.ontology_key = $ontology_key
+                MERGE (t)-[:HAS_SOURCE_REVISION]->(r)''',
+                   tenant_key=tenant_key, key=revision_key, source_id=item.source_id,
+                   revision=item.revision, title=item.title, content=item.content,
+                   canonical_url=item.canonical_url, ontology_key=ontology_key).consume()
+            for entry in evidence:
+                evidence_key = key_for(revision_key, entry.line_number)
+                tx.run('''MATCH (r:SourceRevision {key: $revision_key})
+                    MERGE (e:Evidence {key: $key})
+                    SET e.tenant_key = $tenant_key, e.line_number = $line_number,
+                        e.text = $text, e.anchor = $anchor, e.mapped = $mapped,
+                        e.embedding = $embedding, e.active = true,
+                        e.embedding_model = $embedding_model,
+                        e.embedding_provider = $embedding_provider,
+                        e.embedding_dimensions = $embedding_dimensions
+                    MERGE (r)-[:HAS_EVIDENCE]->(e)''',
+                       revision_key=revision_key, key=evidence_key,
+                       tenant_key=tenant_key, line_number=entry.line_number,
+                       text=entry.text, anchor=entry.anchor, mapped=entry.mapped,
+                       embedding=entry.embedding,
+                       embedding_model=os.environ.get('NOESIS_EMBEDDING_MODEL', 'text-embedding-3-large'),
+                       embedding_provider=os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'openai'),
+                       embedding_dimensions=VECTOR_DIMENSION).consume()
+                statement = entry.statement
+                if statement is None:
+                    continue
+                if 'bnode' in (statement.subject_kind, statement.object_kind):
+                    statement = replace(statement, blank_node_scope=revision_key)
+                scope = statement.blank_node_scope or tenant_key
+                statement_key = key_for(scope, statement.key)
+                claim_key = key_for(evidence_key, statement_key)
+                tx.run('''MERGE (st:Statement {key: $key})
+                    SET st.tenant_key = $tenant_key, st.subject_value = $subject,
+                        st.subject_kind = $subject_kind, st.object_kind = $object_kind,
+                        st.blank_node_scope = $blank_node_scope,
+                        st.predicate_iri = $predicate, st.object_value = $object,
+                        st.object_is_literal = $is_literal,
+                        st.datatype_iri = $datatype_iri, st.language = $language''',
+                       key=statement_key, tenant_key=tenant_key,
+                       subject=statement.subject, predicate=statement.predicate,
+                       object=statement.object, is_literal=statement.object_is_literal,
+                       datatype_iri=statement.datatype_iri, language=statement.language,
+                       subject_kind=statement.subject_kind, object_kind=statement.object_kind,
+                       blank_node_scope=statement.blank_node_scope).consume()
+                tx.run('''MATCH (st:Statement {key: $statement_key})
+                    MERGE (subject:Entity {key: $subject_key})
+                    SET subject.value = $subject_value, subject.kind = $subject_kind,
+                        subject.tenant_key = $tenant_key
+                    MERGE (st)-[:SUBJECT]->(subject)''',
+                       statement_key=statement_key,
+                       subject_key=key_for(scope, statement.subject_kind, statement.subject),
+                       subject_value=statement.subject, subject_kind=statement.subject_kind,
+                       tenant_key=tenant_key).consume()
+                if not statement.object_is_literal:
+                    tx.run('''MATCH (st:Statement {key: $statement_key})-[:SUBJECT]->(subject:Entity)
+                        MERGE (object:Entity {key: $object_key})
+                        SET object.value = $object_value, object.kind = $object_kind,
+                            object.tenant_key = $tenant_key
+                        MERGE (st)-[:OBJECT]->(object)
+                        MERGE (subject)-[:RDF_RELATION {statement_key: $statement_key}]->(object)
+                        SET subject.tenant_key = $tenant_key''',
+                           statement_key=statement_key,
+                           object_key=key_for(scope, statement.object_kind, statement.object),
+                           object_value=statement.object, object_kind=statement.object_kind,
+                           tenant_key=tenant_key).consume()
+                    tx.run('''MATCH ()-[rel:RDF_RELATION {statement_key: $statement_key}]->()
+                        SET rel.predicate_iri = $predicate''',
+                           statement_key=statement_key, predicate=statement.predicate).consume()
+                tx.run('''MATCH (r:SourceRevision {key: $revision_key}),
+                         (e:Evidence {key: $evidence_key}),
+                         (st:Statement {key: $statement_key}),
+                         (o:OntologyVersion {key: $ontology_key})
+                    MERGE (c:Claim {key: $claim_key})
+                    SET c.tenant_key = $tenant_key, c.status = 'extracted'
+                    MERGE (r)-[:HAS_CLAIM]->(c)
+                    MERGE (c)-[:SUPPORTED_BY]->(e)
+                    MERGE (c)-[:ASSERTS]->(st)
+                    MERGE (c)-[:MAPPED_UNDER]->(o)''',
+                       revision_key=revision_key, evidence_key=evidence_key,
+                       statement_key=statement_key, ontology_key=ontology_key,
+                       claim_key=claim_key, tenant_key=tenant_key).consume()
+            obsolete = [row['key'] for row in tx.run('''MATCH (st:Statement {tenant_key: $tenant_key})
+                WHERE NOT (st)<-[:ASSERTS]-(:Claim) RETURN st.key AS key''', tenant_key=tenant_key)]
+            if obsolete:
+                tx.run('MATCH ()-[rel:RDF_RELATION]->() WHERE rel.statement_key IN $keys DELETE rel',
+                       keys=obsolete).consume()
+                tx.run('MATCH (st:Statement) WHERE st.key IN $keys DETACH DELETE st',
+                       keys=obsolete).consume()
+            tx.run('MATCH (r:SourceRevision {key: $key}) SET r.ingested = true',
+                   key=revision_key).consume()
+            return True
+
+        with _driver() as driver, driver.session() as session:
+            return session.execute_write(write)
+
+    def claims_for_revision(self, tenant, source_id, revision):
+        revision_key = key_for(str(tenant.graph_id), source_id, revision)
+        query = f'''MATCH (r:SourceRevision {{key: $revision_key}})-[:HAS_CLAIM]->(c:Claim)
+            MATCH (c)-[:ASSERTS]->(st:Statement)
+            MATCH (c)-[:SUPPORTED_BY]->(e:Evidence)
+            MATCH (c)-[:MAPPED_UNDER]->(o:OntologyVersion)
+            RETURN {CLAIM_FIELDS} ORDER BY e.line_number'''
+        with _driver() as driver, driver.session() as session:
+            return [_claim_from_row(row) for row in session.run(query, revision_key=revision_key)]
+
+    def unmapped_for_revision(self, tenant, source_id, revision):
+        revision_key = key_for(str(tenant.graph_id), source_id, revision)
+        with _driver() as driver, driver.session() as session:
+            rows = session.run('''MATCH (r:SourceRevision {key: $key})-[:HAS_EVIDENCE]->(e:Evidence)
+                WHERE e.mapped = false
+                RETURN e.line_number AS line_number, e.text AS text, e.anchor AS anchor
+                ORDER BY e.line_number''', key=revision_key)
+            return [EvidenceView(row['line_number'], row['text'], row['anchor'], False)
+                    for row in rows]
+
+    def graph_search(self, tenant, predicate):
+        query = f'''MATCH (subject:Entity {{tenant_key: $tenant_key}})
+            -[rel:RDF_RELATION {{predicate_iri: $predicate}}]->(object:Entity)
+            MATCH (c:Claim {{tenant_key: $tenant_key}})-[:ASSERTS]->
+                (st:Statement {{key: rel.statement_key}})
+            MATCH (c)-[:SUPPORTED_BY]->(e:Evidence)
+            MATCH (c)-[:MAPPED_UNDER]->(o:OntologyVersion)
+            MATCH (r:SourceRevision)-[:HAS_CLAIM]->(c)
+            RETURN {CLAIM_FIELDS} ORDER BY e.line_number'''
+        with _driver() as driver, driver.session() as session:
+            return [_claim_from_row(row) for row in session.run(
+                query, tenant_key=str(tenant.graph_id), predicate=predicate)]
+
+    def vector_search(self, tenant, query_vector, limit=10):
+        # The index is global. Fetch its full local capacity before tenant filtering.
+        query = '''CALL vector_search.search('evidence_embedding', 10000, $embedding)
+            YIELD node, similarity
+            WITH node, similarity WHERE node.tenant_key = $tenant_key AND node.active = true
+                AND node.embedding_model = $embedding_model
+                AND node.embedding_provider = $embedding_provider
+                AND node.embedding_dimensions = $embedding_dimensions
+            RETURN node.line_number AS line_number, node.text AS text,
+                   node.anchor AS anchor, node.mapped AS mapped,
+                   similarity AS similarity
+            ORDER BY similarity DESC LIMIT $limit'''
+        with _driver() as driver, driver.session() as session:
+            rows = session.run(query, embedding=query_vector,
+                               tenant_key=str(tenant.graph_id), limit=limit,
+                               embedding_model=os.environ.get('NOESIS_EMBEDDING_MODEL', 'text-embedding-3-large'),
+                               embedding_provider=os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'openai'),
+                               embedding_dimensions=VECTOR_DIMENSION)
+            return [(row['similarity'], EvidenceView(row['line_number'], row['text'],
+                                                     row['anchor'], row['mapped']))
+                    for row in rows]
+
+    def count(self, tenant, label):
+        if label not in LABELS:
+            raise ValueError('Unknown graph label')
+        with _driver() as driver, driver.session() as session:
+            active = ' AND n.active = true' if label == 'Evidence' else ''
+            return session.run(f'MATCH (n:{label} {{tenant_key: $tenant_key}}) '
+                               f'WHERE true{active} RETURN count(n) AS count',
+                               tenant_key=str(tenant.graph_id)).single()['count']

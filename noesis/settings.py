@@ -124,6 +124,10 @@ NOESIS_PROCESSING_DESTINATIONS = {
            os.environ.get(f'NOESIS_{kind.upper()}_URL', 'https://api.openai.com/v1'))
     for kind in ('language', 'vision', 'embedding')
 }
+NOESIS_PROCESSING_DESTINATIONS['embedding'] = (
+    os.environ.get('NOESIS_EMBEDDING_LABEL', 'OpenAI embeddings'),
+    os.environ.get('NOESIS_EMBEDDING_BASE_URL', 'https://api.openai.com/v1').rstrip('/') + '/embeddings',
+)
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

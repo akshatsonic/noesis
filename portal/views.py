@@ -7,10 +7,14 @@ from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from .forms import SignupForm, TenantForm
-from .models import DestinationApproval, Membership, SourceRevision, Tenant
+from .forms import OntologyForm, SignupForm, TenantForm
+from .models import DestinationApproval, Membership, OntologyVersion, SourceRevision, Tenant
+from .ontology import OntologyError, TEMPLATE, describe, parse_ontology
+from .ingestion import EXAMPLE_CONTENT, example_item, ingest
+from .graph import GraphStore
 
 
 def index(request):
@@ -84,6 +88,7 @@ def tenant_home(request, slug):
         'tenant': tenant, 'destinations': destinations,
         'approved_count': sum(item['approved'] for item in destinations),
         'content_count': SourceRevision.objects.filter(tenant=tenant).count(),
+        'ontology': OntologyVersion.objects.filter(tenant=tenant, active=True).first(),
     })
 
 
@@ -132,4 +137,82 @@ def source_list(request, slug):
 def source_revision(request, slug, item_id):
     tenant = member_tenant(request, slug)
     item = get_object_or_404(SourceRevision, tenant=tenant, pk=item_id)
-    return render(request, 'portal/item.html', {'tenant': tenant, 'item': item})
+    return render(request, 'portal/item.html', {
+        'tenant': tenant, 'item': item,
+        'claims': GraphStore().claims_for_revision(tenant, item.source_id, item.revision),
+        'unmapped': GraphStore().unmapped_for_revision(tenant, item.source_id, item.revision),
+    })
+
+
+@login_required
+def ontology(request, slug):
+    tenant = member_tenant(request, slug)
+    active = OntologyVersion.objects.filter(tenant=tenant, active=True).first()
+    form = OntologyForm(request.POST or None, request.FILES or None)
+    if request.method == 'POST' and form.is_valid():
+        mode = form.cleaned_data['mode']
+        try:
+            if mode == 'template':
+                graph = parse_ontology(TEMPLATE)
+            elif mode == 'extend':
+                if active is None:
+                    raise OntologyError('Choose a template or upload an ontology before extending it.')
+                graph = parse_ontology(active.rdf_text)
+                extension = form.cleaned_data['rdf_text']
+                if not extension.strip():
+                    raise OntologyError('Enter Turtle declarations to extend the active ontology.')
+                graph += parse_ontology(extension)
+            elif mode == 'scratch':
+                text = form.cleaned_data['rdf_text']
+                if not text.strip():
+                    raise OntologyError('Enter Turtle declarations for the new ontology.')
+                graph = parse_ontology(text)
+            else:
+                upload = form.cleaned_data['owl_file']
+                if not upload:
+                    raise OntologyError('Choose an OWL file to upload.')
+                if upload.size > 1024 * 1024:
+                    raise OntologyError('OWL upload exceeds the 1 MB limit.')
+                try:
+                    data = upload.read().decode('utf-8')
+                except UnicodeDecodeError as exc:
+                    raise OntologyError('OWL upload must be UTF-8 text.') from exc
+                fmt = 'xml' if upload.name.lower().endswith(('.owl', '.rdf', '.xml')) else 'turtle'
+                graph = parse_ontology(data, fmt)
+            if not describe(graph):
+                raise OntologyError('Ontology needs at least one class or property declaration.')
+        except OntologyError as exc:
+            form.add_error(None, str(exc))
+        else:
+            with transaction.atomic():
+                tenant = Tenant.objects.select_for_update().get(pk=tenant.pk)
+                number = (OntologyVersion.objects.filter(tenant=tenant).order_by('-number')
+                          .values_list('number', flat=True).first() or 0) + 1
+                OntologyVersion.objects.filter(tenant=tenant, active=True).update(active=False)
+                OntologyVersion.objects.create(tenant=tenant, number=number,
+                                               name=form.cleaned_data['name'], source=mode,
+                                               rdf_text=graph.serialize(format='turtle'), active=True)
+            return redirect('ontology', slug=slug)
+    terms = describe(parse_ontology(active.rdf_text)) if active else []
+    return render(request, 'portal/ontology.html', {'tenant': tenant, 'active': active,
+                                                      'terms': terms, 'form': form})
+
+
+@login_required
+@require_POST
+def index_example(request, slug):
+    tenant = member_tenant(request, slug)
+    active = OntologyVersion.objects.filter(tenant=tenant, active=True).first()
+    if active is None:
+        return HttpResponse('Choose an ontology before indexing the example item.', status=409)
+    canonical_url = request.build_absolute_uri(reverse('example_source', args=[slug]))
+    item = ingest(tenant, active, example_item(canonical_url))
+    return redirect('source_revision', slug=slug, item_id=item.pk)
+
+
+@login_required
+def example_source(request, slug):
+    tenant = member_tenant(request, slug)
+    return render(request, 'portal/example_source.html', {
+        'tenant': tenant, 'lines': list(enumerate(EXAMPLE_CONTENT.splitlines(), start=1)),
+    })
