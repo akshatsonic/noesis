@@ -7,7 +7,7 @@ state and a source-list read model. All Cypher queries use bound parameters.
 import hashlib
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from neo4j import GraphDatabase
 from rdflib import BNode, Literal, URIRef
@@ -33,6 +33,7 @@ class RDFStatement:
     language: str = ''
     subject_kind: str = 'iri'
     object_kind: str = 'iri'
+    blank_node_scope: str = ''
 
     def __post_init__(self):
         if self.subject_kind not in ('iri', 'bnode') or self.object_kind not in ('iri', 'bnode', 'literal'):
@@ -41,6 +42,8 @@ class RDFStatement:
             raise ValueError('Literal flag and RDF object kind disagree.')
         if self.object_kind != 'literal' and (self.datatype_iri or self.language):
             raise ValueError('Only an RDF literal can have a datatype or language.')
+        if self.datatype_iri and self.language:
+            raise ValueError('An RDF literal cannot have both a datatype and language.')
 
     @classmethod
     def from_terms(cls, subject, predicate, obj):
@@ -59,23 +62,28 @@ class RDFStatement:
                        subject_kind, 'literal')
         raise TypeError('Unsupported RDF object term.')
 
-    def to_terms(self):
+    def to_terms(self, scoped=False):
+        def blank(value):
+            identifier = (key_for(self.blank_node_scope, value)
+                          if scoped and self.blank_node_scope else value)
+            return BNode(identifier)
+
         if self.object_kind == 'literal':
             obj = Literal(self.object, lang=self.language or None,
                           datatype=URIRef(self.datatype_iri) if self.datatype_iri else None,
                           normalize=False)
         elif self.object_kind == 'bnode':
-            obj = BNode(self.object)
+            obj = blank(self.object)
         else:
             obj = URIRef(self.object)
-        subject = BNode(self.subject) if self.subject_kind == 'bnode' else URIRef(self.subject)
+        subject = blank(self.subject) if self.subject_kind == 'bnode' else URIRef(self.subject)
         return subject, URIRef(self.predicate), obj
 
     @property
     def key(self):
         return key_for(self.subject, self.predicate, self.object,
                        self.object_is_literal, self.datatype_iri, self.language,
-                       self.subject_kind, self.object_kind)
+                       self.subject_kind, self.object_kind, self.blank_node_scope)
 
 
 @dataclass(frozen=True)
@@ -124,7 +132,7 @@ def _driver():
 def _statement_from_row(row):
     return RDFStatement(row['subject'], row['predicate'], row['object'],
                         row['object_is_literal'], row['datatype_iri'], row['language'],
-                        row['subject_kind'], row['object_kind'])
+                        row['subject_kind'], row['object_kind'], row['blank_node_scope'])
 
 
 def _claim_from_row(row):
@@ -139,6 +147,7 @@ def _claim_from_row(row):
 
 CLAIM_FIELDS = '''st.subject_value AS subject, st.subject_kind AS subject_kind,
 st.predicate_iri AS predicate, st.object_kind AS object_kind,
+st.blank_node_scope AS blank_node_scope,
 st.object_value AS object, st.object_is_literal AS object_is_literal,
 st.datatype_iri AS datatype_iri, st.language AS language,
 e.line_number AS line_number, e.text AS text, e.anchor AS anchor,
@@ -168,7 +177,7 @@ class GraphStore:
 
     def write_revision(self, tenant, ontology, item, terms, evidence):
         self.ensure_schema()
-        tenant_key = str(tenant.pk)
+        tenant_key = str(tenant.graph_id)
         ontology_key = key_for(tenant_key, 'ontology', ontology.number)
         revision_key = key_for(tenant_key, item.source_id, item.revision)
 
@@ -228,13 +237,15 @@ class GraphStore:
                 statement = entry.statement
                 if statement is None:
                     continue
-                scope = (revision_key if 'bnode' in (statement.subject_kind, statement.object_kind)
-                         else tenant_key)
+                if 'bnode' in (statement.subject_kind, statement.object_kind):
+                    statement = replace(statement, blank_node_scope=revision_key)
+                scope = statement.blank_node_scope or tenant_key
                 statement_key = key_for(scope, statement.key)
                 claim_key = key_for(evidence_key, statement_key)
                 tx.run('''MERGE (st:Statement {key: $key})
                     SET st.tenant_key = $tenant_key, st.subject_value = $subject,
                         st.subject_kind = $subject_kind, st.object_kind = $object_kind,
+                        st.blank_node_scope = $blank_node_scope,
                         st.predicate_iri = $predicate, st.object_value = $object,
                         st.object_is_literal = $is_literal,
                         st.datatype_iri = $datatype_iri, st.language = $language''',
@@ -242,7 +253,8 @@ class GraphStore:
                        subject=statement.subject, predicate=statement.predicate,
                        object=statement.object, is_literal=statement.object_is_literal,
                        datatype_iri=statement.datatype_iri, language=statement.language,
-                       subject_kind=statement.subject_kind, object_kind=statement.object_kind).consume()
+                       subject_kind=statement.subject_kind, object_kind=statement.object_kind,
+                       blank_node_scope=statement.blank_node_scope).consume()
                 tx.run('''MATCH (st:Statement {key: $statement_key})
                     MERGE (subject:Entity {key: $subject_key})
                     SET subject.value = $subject_value, subject.kind = $subject_kind,
@@ -295,7 +307,7 @@ class GraphStore:
             return session.execute_write(write)
 
     def claims_for_revision(self, tenant, source_id, revision):
-        revision_key = key_for(str(tenant.pk), source_id, revision)
+        revision_key = key_for(str(tenant.graph_id), source_id, revision)
         query = f'''MATCH (r:SourceRevision {{key: $revision_key}})-[:HAS_CLAIM]->(c:Claim)
             MATCH (c)-[:ASSERTS]->(st:Statement)
             MATCH (c)-[:SUPPORTED_BY]->(e:Evidence)
@@ -305,7 +317,7 @@ class GraphStore:
             return [_claim_from_row(row) for row in session.run(query, revision_key=revision_key)]
 
     def unmapped_for_revision(self, tenant, source_id, revision):
-        revision_key = key_for(str(tenant.pk), source_id, revision)
+        revision_key = key_for(str(tenant.graph_id), source_id, revision)
         with _driver() as driver, driver.session() as session:
             rows = session.run('''MATCH (r:SourceRevision {key: $key})-[:HAS_EVIDENCE]->(e:Evidence)
                 WHERE e.mapped = false
@@ -325,7 +337,7 @@ class GraphStore:
             RETURN {CLAIM_FIELDS} ORDER BY e.line_number'''
         with _driver() as driver, driver.session() as session:
             return [_claim_from_row(row) for row in session.run(
-                query, tenant_key=str(tenant.pk), predicate=predicate)]
+                query, tenant_key=str(tenant.graph_id), predicate=predicate)]
 
     def vector_search(self, tenant, query_vector, limit=10):
         # The index is global. Fetch its full local capacity before tenant filtering.
@@ -338,7 +350,7 @@ class GraphStore:
             ORDER BY similarity DESC LIMIT $limit'''
         with _driver() as driver, driver.session() as session:
             rows = session.run(query, embedding=query_vector,
-                               tenant_key=str(tenant.pk), limit=limit)
+                               tenant_key=str(tenant.graph_id), limit=limit)
             return [(row['similarity'], EvidenceView(row['line_number'], row['text'],
                                                      row['anchor'], row['mapped']))
                     for row in rows]
@@ -350,4 +362,4 @@ class GraphStore:
             active = ' AND n.active = true' if label == 'Evidence' else ''
             return session.run(f'MATCH (n:{label} {{tenant_key: $tenant_key}}) '
                                f'WHERE true{active} RETURN count(n) AS count',
-                               tenant_key=str(tenant.pk)).single()['count']
+                               tenant_key=str(tenant.graph_id)).single()['count']

@@ -1,8 +1,10 @@
+import os
+
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
-import uuid
+from neo4j import GraphDatabase
 from rdflib import BNode, Literal, URIRef
 from rdflib.namespace import XSD
 
@@ -14,7 +16,7 @@ from portal.ontology import EX, TEMPLATE
 
 class TracerTests(TestCase):
     def setUp(self):
-        self.tenant = Tenant.objects.create(pk=uuid.uuid4().int >> 65, name='Acme', slug='acme')
+        self.tenant = Tenant.objects.create(name='Acme', slug='acme')
         self.user = get_user_model().objects.create_user('alice', password='safe password 123')
         Membership.objects.create(tenant=self.tenant, user=self.user)
         self.client.force_login(self.user)
@@ -64,7 +66,8 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
         self.select_template()
         item = ingest(self.tenant, OntologyVersion.objects.get(active=True),
                       example_item('http://testserver/t/acme/example/source/'))
-        other = Tenant.objects.create(pk=uuid.uuid4().int >> 65, name='Other', slug='other')
+        other = Tenant.objects.create(name='Other', slug='other')
+        self.assertNotEqual(self.tenant.graph_id, other.graph_id)
         other_ontology = OntologyVersion.objects.create(
             tenant=other, number=1, name='Other vocabulary', source='template',
             rdf_text=TEMPLATE, active=True,
@@ -99,6 +102,13 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
         self.assertEqual(GraphStore().count(self.tenant, 'Evidence'), 4)
         self.assertEqual(GraphStore().count(self.tenant, 'Statement'), 3)
         self.assertEqual(GraphStore().vector_index_info()['dimension'], 64)
+        with GraphDatabase.driver(os.environ['NOESIS_MEMGRAPH_URI'], auth=None) as driver:
+            with driver.session() as session:
+                iris = {row['iri'] for row in session.run('''
+                    MATCH (t:Tenant {key: $tenant_key})-[:HAS_ONTOLOGY]->
+                          (:OntologyVersion)-[:DECLARES]->(term:OntologyTerm)
+                    RETURN term.iri AS iri''', tenant_key=str(self.tenant.graph_id))}
+        self.assertIn(str(EX.dependsOn), iris)
         claim = graph_search(self.tenant, str(EX.dependsOn))[0]
         self.assertEqual(claim.ontology_version.number, ontology.number)
         self.assertEqual(claim.source_revision.source_id, 'example:atlas')
@@ -198,3 +208,9 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
                            [0.0] * 63 + [1.0], RDFStatement.from_terms(*terms)),
         ])
         self.assertEqual(GraphStore().count(self.tenant, 'Statement'), 2)
+        other_statement = GraphStore().claims_for_revision(
+            self.tenant, another.source_id, '1')[0].statement
+        self.assertEqual(other_statement.to_terms(), terms)
+        self.assertNotEqual(restored.blank_node_scope, other_statement.blank_node_scope)
+        self.assertNotEqual(restored.to_terms(scoped=True)[0],
+                            other_statement.to_terms(scoped=True)[0])

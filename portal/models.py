@@ -1,10 +1,12 @@
 from django.conf import settings
 from django.db import models
+import uuid
 
 
 class Tenant(models.Model):
     name = models.CharField(max_length=120)
     slug = models.SlugField(unique=True)
+    graph_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     join_code_hash = models.CharField(max_length=64, blank=True)
 
     def __str__(self):

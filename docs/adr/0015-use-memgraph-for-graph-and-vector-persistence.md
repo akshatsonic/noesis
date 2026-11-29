@@ -16,10 +16,10 @@ Memgraph 3.14 runs through Docker Compose with a named data volume. Django retai
 
 | RDF or provenance element | Memgraph representation |
 | --- | --- |
-| Tenant identity | `Tenant` node with the Django tenant ID as its unique key. Every derived node also has `tenant_key`. |
+| Tenant identity | `Tenant` node with a persistent Django tenant UUID as its unique key. Every derived node also has `tenant_key`. Recreating SQLite cannot attach a new tenant to an old tenant's graph by reusing a numeric ID. |
 | Ontology revision and vocabulary | `OntologyVersion` node, linked to `OntologyTerm` nodes that retain declaration IRIs and kinds. A claim has `MAPPED_UNDER` to the revision. |
-| RDF subject and resource object | `Entity` nodes with exact term value and `iri` or `bnode` kind. Blank-node keys are scoped to a source revision. A resource statement also has a direct `RDF_RELATION` edge carrying its predicate IRI and statement key. |
-| Complete RDF statement | One `Statement` node stores subject value and kind, predicate IRI, object value and kind, literal datatype IRI, and language tag. The application reconstructs the RDFLib terms without changing literal lexical form. |
+| RDF subject and resource object | `Entity` nodes with exact term value and `iri` or `bnode` kind. A resource statement also has a direct `RDF_RELATION` edge carrying its predicate IRI and statement key. |
+| Complete RDF statement | One `Statement` node stores subject value and kind, predicate IRI, object value and kind, literal datatype IRI, language tag, and blank-node scope. The application reconstructs RDFLib terms without changing literal lexical form. For a combined RDF graph, scoped reconstruction replaces local blank-node IDs with stable, distinct IDs. |
 | Source provenance | `SourceRevision` links to `Claim` and `Evidence`. Each claim links to one statement, one evidence line, and one ontology revision. The evidence node retains text and the precise anchor. |
 | Embedding | A 64-dimensional local hashed-token vector on each `Evidence` node. Memgraph's `evidence_embedding` vector index and `vector_search.search` perform lookup. |
 

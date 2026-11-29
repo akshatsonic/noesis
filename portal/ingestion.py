@@ -64,7 +64,8 @@ def ingest(tenant, ontology_version, item):
             for name in names:
                 declarations[name.casefold()] = (subject, owl_type)
 
-    subject = URIRef(f'https://noesis.example/source/{tenant.pk}/{quote(item.source_id, safe="")}')
+    subject = URIRef(f'https://noesis.example/source/{tenant.graph_id}/'
+                     f'{quote(item.source_id, safe="")}')
     evidence = []
     for line_number, line in enumerate(item.content.splitlines(), start=1):
         anchor = f'{item.canonical_url}#L{line_number}'
@@ -78,7 +79,7 @@ def ingest(tenant, ontology_version, item):
                 predicate, obj = RDF.type, term
             elif kind == OWL.ObjectProperty:
                 predicate = term
-                obj = URIRef(f'https://noesis.example/entity/{tenant.pk}/'
+                obj = URIRef(f'https://noesis.example/entity/{tenant.graph_id}/'
                              f'{quote(value.strip().casefold(), safe="")}')
             else:
                 predicate, obj = term, Literal(value.strip())
