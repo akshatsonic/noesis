@@ -12,7 +12,7 @@
   <div class="grid">{% for destination in destinations %}<article class="panel destination">
     <p class="eyebrow">{{ destination.kind }}</p><h3>{{ destination.label }}</h3><code>{{ destination.url }}</code>
     {% if destination.approved %}<p class="badge good">Approved</p><form method="post" action="{% url 'revoke_destination' tenant.slug destination.kind %}">{% csrf_token %}<button class="secondary">Revoke approval</button></form>
-    {% else %}<p class="badge">Approval required</p><form method="post" action="{% url 'approve_destination' tenant.slug destination.kind %}">{% csrf_token %}<button>Approve destination</button></form>{% endif %}
+    {% else %}<p class="badge">Approval required</p><form method="post" action="{% url 'approve_destination' tenant.slug destination.kind %}">{% csrf_token %}<input type="hidden" name="url" value="{{ destination.url }}"><button>Approve destination</button></form>{% endif %}
   </article>{% endfor %}</div>
 </section>
 <section class="panel"><h2>Administrator access</h2><p>All administrators in this tenant can inspect its ingested content.</p>

@@ -16,5 +16,5 @@ urlpatterns = [
     path('t/<slug:slug>/destinations/<str:kind>/revoke/', views.revoke_destination, name='revoke_destination'),
     path('t/<slug:slug>/join-code/', views.rotate_join_code, name='rotate_join_code'),
     path('t/<slug:slug>/content/', views.source_list, name='source_list'),
-    path('t/<slug:slug>/content/<int:item_id>/', views.source_item, name='source_item'),
+    path('t/<slug:slug>/content/<int:item_id>/', views.source_revision, name='source_revision'),
 ]

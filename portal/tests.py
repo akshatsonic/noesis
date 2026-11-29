@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from portal.models import Membership, SourceItem, Tenant
+from portal.models import Membership, SourceRevision, Tenant
 from portal.processing import ProcessingNotApproved, send_source_content
 
 
@@ -24,27 +24,27 @@ class TenantPortalTests(TestCase):
     def test_another_tenant_admin_cannot_view_or_approve_acme_data(self):
         other = Tenant.objects.create(name="Other", slug="other")
         Membership.objects.create(user=self.bob, tenant=other)
-        item = SourceItem.objects.create(
+        item = SourceRevision.objects.create(
             tenant=self.tenant, source_id="doc-1", revision="1", title="Private plan",
             content="Acme secret", canonical_url="https://example.com/doc-1",
         )
         self.client.force_login(self.bob)
         self.assertEqual(self.client.get(reverse("tenant_home", args=[self.tenant.slug])).status_code, 404)
-        self.assertEqual(self.client.get(reverse("source_item", args=[self.tenant.slug, item.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("source_revision", args=[self.tenant.slug, item.pk])).status_code, 404)
         self.assertEqual(
-            self.client.post(reverse("approve_destination", args=[self.tenant.slug, "language"])).status_code,
+            self.client.post(reverse("approve_destination", args=[self.tenant.slug, "language"]), {"url": DESTINATIONS["language"][1]}).status_code,
             404,
         )
 
     def test_two_members_can_inspect_same_ingested_content(self):
         Membership.objects.create(user=self.bob, tenant=self.tenant)
-        item = SourceItem.objects.create(
+        item = SourceRevision.objects.create(
             tenant=self.tenant, source_id="doc-1", revision="1", title="Shared plan",
             content="Tenant content", canonical_url="https://example.com/doc-1",
         )
         for user in (self.alice, self.bob):
             self.client.force_login(user)
-            response = self.client.get(reverse("source_item", args=[self.tenant.slug, item.pk]))
+            response = self.client.get(reverse("source_revision", args=[self.tenant.slug, item.pk]))
             self.assertContains(response, "Tenant content")
 
     def test_source_content_requires_approval_of_exact_destination(self):
@@ -57,7 +57,7 @@ class TenantPortalTests(TestCase):
 
         self.client.force_login(self.alice)
         self.assertRedirects(
-            self.client.post(reverse("approve_destination", args=[self.tenant.slug, "language"])),
+            self.client.post(reverse("approve_destination", args=[self.tenant.slug, "language"]), {"url": url}),
             reverse("tenant_home", args=[self.tenant.slug]),
         )
         send_source_content(self.tenant, "language", "private", url, sender)
@@ -74,11 +74,20 @@ class TenantPortalTests(TestCase):
         with self.assertRaises(ProcessingNotApproved):
             send_source_content(other, "language", "private", url, sender)
         self.assertEqual(len(sent), 1)
-
         self.client.post(reverse("revoke_destination", args=[self.tenant.slug, "language"]))
         with self.assertRaises(ProcessingNotApproved):
             send_source_content(self.tenant, "language", "private", url, sender)
         self.assertEqual(len(sent), 1)
+
+    def test_stale_approval_form_cannot_approve_unseen_url(self):
+        self.client.force_login(self.alice)
+        shown_url = DESTINATIONS["language"][1]
+        changed = {**DESTINATIONS, "language": ("New processor", "https://new.example/language")}
+        with override_settings(NOESIS_PROCESSING_DESTINATIONS=changed):
+            response = self.client.post(reverse("approve_destination", args=[self.tenant.slug, "language"]), {"url": shown_url})
+            self.assertEqual(response.status_code, 409)
+            with self.assertRaises(ProcessingNotApproved):
+                send_source_content(self.tenant, "language", "private", changed["language"][1], lambda *_: None)
 
     def test_signup_create_tenant_and_join_by_code(self):
         response = self.client.post(reverse("signup"), {

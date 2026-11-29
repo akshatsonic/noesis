@@ -5,12 +5,12 @@ from django.conf import settings
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from .forms import SignupForm, TenantForm
-from .models import DestinationApproval, Membership, SourceItem, Tenant
+from .models import DestinationApproval, Membership, SourceRevision, Tenant
 
 
 def index(request):
@@ -83,7 +83,7 @@ def tenant_home(request, slug):
     return render(request, 'portal/home.html', {
         'tenant': tenant, 'destinations': destinations,
         'approved_count': sum(item['approved'] for item in destinations),
-        'content_count': SourceItem.objects.filter(tenant=tenant).count(),
+        'content_count': SourceRevision.objects.filter(tenant=tenant).count(),
     })
 
 
@@ -94,6 +94,8 @@ def approve_destination(request, slug, kind):
     destination = settings.NOESIS_PROCESSING_DESTINATIONS.get(kind)
     if destination is None:
         raise Http404
+    if request.POST.get('url') != destination[1]:
+        return HttpResponse('Destination changed. Reload the tenant page and review the current URL.', status=409)
     DestinationApproval.objects.get_or_create(
         tenant=tenant, kind=kind, url=destination[1], defaults={'approved_by': request.user}
     )
@@ -122,12 +124,12 @@ def rotate_join_code(request, slug):
 @login_required
 def source_list(request, slug):
     tenant = member_tenant(request, slug)
-    items = SourceItem.objects.filter(tenant=tenant).order_by('title')
+    items = SourceRevision.objects.filter(tenant=tenant).order_by('title')
     return render(request, 'portal/content.html', {'tenant': tenant, 'items': items})
 
 
 @login_required
-def source_item(request, slug, item_id):
+def source_revision(request, slug, item_id):
     tenant = member_tenant(request, slug)
-    item = get_object_or_404(SourceItem, tenant=tenant, pk=item_id)
+    item = get_object_or_404(SourceRevision, tenant=tenant, pk=item_id)
     return render(request, 'portal/item.html', {'tenant': tenant, 'item': item})

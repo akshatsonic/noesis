@@ -30,7 +30,7 @@ class DestinationApproval(models.Model):
         constraints = [models.UniqueConstraint(fields=['tenant', 'kind', 'url'], name='unique_destination_approval')]
 
 
-class SourceItem(models.Model):
+class SourceRevision(models.Model):
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
     source_id = models.CharField(max_length=255)
     revision = models.CharField(max_length=255)
