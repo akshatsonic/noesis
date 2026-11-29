@@ -1,0 +1,32 @@
+services:
+  memgraph:
+    image: memgraph/memgraph:3.14.0
+    ports:
+      - "127.0.0.1:7687:7687"
+    volumes:
+      - memgraph_data:/var/lib/memgraph
+    command:
+      - --storage-mode=IN_MEMORY_TRANSACTIONAL
+      - --storage-wal-file-flush-every-n-tx=1
+    healthcheck:
+      test: ["CMD-SHELL", "echo 'RETURN 1;' | mgconsole --host=127.0.0.1 --port=7687 >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  memgraph-test:
+    image: memgraph/memgraph:3.14.0
+    profiles: ["test"]
+    ports:
+      - "127.0.0.1:7688:7687"
+    tmpfs:
+      - /var/lib/memgraph:uid=101,gid=103
+    command:
+      - --storage-mode=IN_MEMORY_TRANSACTIONAL
+    healthcheck:
+      test: ["CMD-SHELL", "echo 'RETURN 1;' | mgconsole --host=127.0.0.1 --port=7687 >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  memgraph_data:

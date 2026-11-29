@@ -6,7 +6,7 @@ from portal.ontology import EX
 
 
 class Command(BaseCommand):
-    help = 'Demonstrate tenant-scoped graph and local vector retrieval for the example item.'
+    help = 'Demonstrate tenant-scoped Memgraph traversal and vector-index retrieval.'
 
     def add_arguments(self, parser):
         parser.add_argument('tenant_slug')

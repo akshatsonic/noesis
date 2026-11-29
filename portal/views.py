@@ -14,6 +14,7 @@ from .forms import OntologyForm, SignupForm, TenantForm
 from .models import DestinationApproval, Membership, OntologyVersion, SourceRevision, Tenant
 from .ontology import OntologyError, TEMPLATE, describe, parse_ontology
 from .ingestion import EXAMPLE_CONTENT, example_item, ingest
+from .graph import GraphStore
 
 
 def index(request):
@@ -138,8 +139,8 @@ def source_revision(request, slug, item_id):
     item = get_object_or_404(SourceRevision, tenant=tenant, pk=item_id)
     return render(request, 'portal/item.html', {
         'tenant': tenant, 'item': item,
-        'claims': item.claims.select_related('statement', 'evidence', 'ontology_version'),
-        'unmapped': item.evidence.filter(mapped=False),
+        'claims': GraphStore().claims_for_revision(tenant, item.source_id, item.revision),
+        'unmapped': GraphStore().unmapped_for_revision(tenant, item.source_id, item.revision),
     })
 
 

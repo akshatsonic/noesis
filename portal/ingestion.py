@@ -7,9 +7,10 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 from django.db import transaction
-from rdflib import Graph, RDF, RDFS, OWL
+from rdflib import Graph, RDF, RDFS, OWL, URIRef, Literal
 
-from .models import Evidence, EvidenceVector, RDFStatement, SourceClaim, SourceRevision
+from .graph import EvidenceRecord, GraphStore, RDFStatement
+from .models import SourceRevision
 
 
 @dataclass(frozen=True)
@@ -44,20 +45,13 @@ def embed(text):
 
 
 def vector_search(tenant, query):
-    target = embed(query)
-    rows = EvidenceVector.objects.filter(tenant=tenant).select_related('evidence__source_revision')
-    return sorted(((sum(a * b for a, b in zip(target, row.coordinates)), row.evidence)
-                   for row in rows), key=lambda result: result[0], reverse=True)
+    return GraphStore().vector_search(tenant, embed(query))
 
 
 def graph_search(tenant, predicate):
-    return SourceClaim.objects.filter(
-        source_revision__tenant=tenant, statement__tenant=tenant,
-        statement__predicate=predicate,
-    ).select_related('statement', 'evidence', 'source_revision', 'ontology_version')
+    return GraphStore().graph_search(tenant, predicate)
 
 
-@transaction.atomic
 def ingest(tenant, ontology_version, item):
     if ontology_version.tenant_id != tenant.id or not ontology_version.active:
         raise ValueError('An active ontology for this tenant is required.')
@@ -70,41 +64,35 @@ def ingest(tenant, ontology_version, item):
             for name in names:
                 declarations[name.casefold()] = (subject, owl_type)
 
-    revision, created = SourceRevision.objects.get_or_create(
-        tenant=tenant, source_id=item.source_id, revision=item.revision,
-        defaults={'title': item.title, 'content': item.content,
-                  'canonical_url': item.canonical_url, 'ontology_version': ontology_version},
-    )
-    if not created:
-        return revision
-    # An updated item replaces obsolete derived results while retaining its old revision record.
-    Evidence.objects.filter(source_revision__tenant=tenant,
-                            source_revision__source_id=item.source_id).exclude(source_revision=revision).delete()
-    RDFStatement.objects.filter(tenant=tenant, claims__isnull=True).delete()
-    subject = f'https://noesis.example/source/{tenant.pk}/{item.source_id}'
+    subject = URIRef(f'https://noesis.example/source/{tenant.pk}/{quote(item.source_id, safe="")}')
+    evidence = []
     for line_number, line in enumerate(item.content.splitlines(), start=1):
         anchor = f'{item.canonical_url}#L{line_number}'
         key, separator, value = line.partition(':')
         declaration = declarations.get(key.strip().casefold()) if separator and value.strip() else None
         mapped = declaration is not None
-        evidence = Evidence.objects.create(source_revision=revision, line_number=line_number,
-                                           text=line, anchor=anchor, mapped=mapped)
-        EvidenceVector.objects.create(evidence=evidence, tenant=tenant, coordinates=embed(line))
-        if not mapped:
-            continue
-        term, kind = declaration
-        if kind == OWL.Class:
-            predicate, obj, literal = str(RDF.type), str(term), False
-        elif kind == OWL.ObjectProperty:
-            predicate = str(term)
-            obj = f'https://noesis.example/entity/{tenant.pk}/{quote(value.strip().casefold(), safe="")}'
-            literal = False
-        else:
-            predicate, obj, literal = str(term), value.strip(), True
-        statement, _ = RDFStatement.objects.get_or_create(
-            tenant=tenant, subject=subject, predicate=predicate, object=obj,
-            object_is_literal=literal,
+        statement = None
+        if mapped:
+            term, kind = declaration
+            if kind == OWL.Class:
+                predicate, obj = RDF.type, term
+            elif kind == OWL.ObjectProperty:
+                predicate = term
+                obj = URIRef(f'https://noesis.example/entity/{tenant.pk}/'
+                             f'{quote(value.strip().casefold(), safe="")}')
+            else:
+                predicate, obj = term, Literal(value.strip())
+            statement = RDFStatement.from_terms(subject, predicate, obj)
+        evidence.append(EvidenceRecord(line_number, line, anchor, mapped, embed(line), statement))
+    terms = [(str(term), str(owl_type)) for owl_type in (OWL.Class, OWL.ObjectProperty,
+             OWL.DatatypeProperty) for term in graph.subjects(RDF.type, owl_type)]
+    GraphStore().write_revision(tenant, ontology_version, item, terms, evidence)
+    # The SQL row is a portal navigation read model. Graph writes are idempotent,
+    # so a failed SQL write can be safely retried without duplicating claims.
+    with transaction.atomic():
+        revision, _ = SourceRevision.objects.get_or_create(
+            tenant=tenant, source_id=item.source_id, revision=item.revision,
+            defaults={'title': item.title, 'content': item.content,
+                      'canonical_url': item.canonical_url, 'ontology_version': ontology_version},
         )
-        SourceClaim.objects.create(source_revision=revision, evidence=evidence,
-                                   ontology_version=ontology_version, statement=statement)
     return revision

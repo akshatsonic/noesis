@@ -2,16 +2,19 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
+import uuid
+from rdflib import BNode, Literal, URIRef
+from rdflib.namespace import XSD
 
 from portal.ingestion import SourceItem, example_item, graph_search, ingest, vector_search
-from portal.models import (Evidence, EvidenceVector, Membership, OntologyVersion,
-                           SourceClaim, Tenant)
+from portal.graph import EvidenceRecord, GraphStore, RDFStatement
+from portal.models import Membership, OntologyVersion, Tenant
 from portal.ontology import EX, TEMPLATE
 
 
 class TracerTests(TestCase):
     def setUp(self):
-        self.tenant = Tenant.objects.create(name='Acme', slug='acme')
+        self.tenant = Tenant.objects.create(pk=uuid.uuid4().int >> 65, name='Acme', slug='acme')
         self.user = get_user_model().objects.create_user('alice', password='safe password 123')
         Membership.objects.create(tenant=self.tenant, user=self.user)
         self.client.force_login(self.user)
@@ -61,7 +64,15 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
         self.select_template()
         item = ingest(self.tenant, OntologyVersion.objects.get(active=True),
                       example_item('http://testserver/t/acme/example/source/'))
-        other = Tenant.objects.create(name='Other', slug='other')
+        other = Tenant.objects.create(pk=uuid.uuid4().int >> 65, name='Other', slug='other')
+        other_ontology = OntologyVersion.objects.create(
+            tenant=other, number=1, name='Other vocabulary', source='template',
+            rdf_text=TEMPLATE, active=True,
+        )
+        ingest(other, other_ontology, SourceItem(
+            'example:atlas', '1', 'Other note', 'dependsOn: Private Search',
+            'https://other.example/atlas',
+        ))
         outsider = get_user_model().objects.create_user('outsider', password='safe password 123')
         Membership.objects.create(tenant=other, user=outsider)
         self.client.force_login(outsider)
@@ -69,8 +80,14 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
         self.assertEqual(self.client.post(reverse('index_example', args=['acme'])).status_code, 404)
         self.assertEqual(self.client.get(reverse('source_revision', args=['acme', item.pk])).status_code, 404)
         self.assertEqual(self.client.get(reverse('example_source', args=['acme'])).status_code, 404)
-        self.assertEqual(list(graph_search(other, str(EX.dependsOn))), [])
-        self.assertEqual(vector_search(other, 'Search'), [])
+        self.assertEqual(len(graph_search(other, str(EX.dependsOn))), 1)
+        self.assertEqual(len(graph_search(self.tenant, str(EX.dependsOn))), 1)
+        self.assertEqual(graph_search(other, str(EX.dependsOn))[0].evidence.text,
+                         'dependsOn: Private Search')
+        self.assertTrue(all('other.example' in evidence.anchor
+                            for _, evidence in vector_search(other, 'Search')))
+        self.assertTrue(all('testserver' in evidence.anchor
+                            for _, evidence in vector_search(self.tenant, 'Search')))
 
     def test_example_ingests_evidence_graph_vectors_and_is_idempotent(self):
         ontology = self.select_template()
@@ -78,11 +95,12 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
         first = self.client.post(url)
         self.assertEqual(first.status_code, 302)
         self.client.post(url)
-        self.assertEqual(SourceClaim.objects.count(), 3)
-        self.assertEqual(Evidence.objects.count(), 4)
-        self.assertEqual(EvidenceVector.objects.count(), 4)
-        claim = graph_search(self.tenant, str(EX.dependsOn)).get()
-        self.assertEqual(claim.ontology_version, ontology)
+        self.assertEqual(GraphStore().count(self.tenant, 'Claim'), 3)
+        self.assertEqual(GraphStore().count(self.tenant, 'Evidence'), 4)
+        self.assertEqual(GraphStore().count(self.tenant, 'Statement'), 3)
+        self.assertEqual(GraphStore().vector_index_info()['dimension'], 64)
+        claim = graph_search(self.tenant, str(EX.dependsOn))[0]
+        self.assertEqual(claim.ontology_version.number, ontology.number)
         self.assertEqual(claim.source_revision.source_id, 'example:atlas')
         self.assertEqual(claim.source_revision.revision, '1')
         self.assertEqual(claim.source_revision.canonical_url, 'http://testserver/t/acme/example/source/')
@@ -99,7 +117,7 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
     def test_index_requires_active_ontology(self):
         response = self.client.post(reverse('index_example', args=['acme']))
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(SourceClaim.objects.count(), 0)
+        self.assertEqual(GraphStore().count(self.tenant, 'Claim'), 0)
 
     def test_new_source_revision_replaces_derived_results(self):
         ontology = self.select_template()
@@ -109,7 +127,74 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
                              'Product: Atlas\nname: Atlas 2', 'https://example.com/notes/atlas')
         new = ingest(self.tenant, ontology, changed)
         self.assertNotEqual(old.pk, new.pk)
-        self.assertEqual(SourceClaim.objects.filter(source_revision=old).count(), 0)
-        self.assertEqual(EvidenceVector.objects.count(), 2)
-        self.assertEqual(list(graph_search(self.tenant, str(EX.dependsOn))), [])
-        self.assertEqual(SourceClaim.objects.filter(source_revision=new).count(), 2)
+        self.assertEqual(GraphStore().claims_for_revision(self.tenant, old.source_id, old.revision), [])
+        self.assertEqual(GraphStore().count(self.tenant, 'Evidence'), 2)
+        self.assertEqual(graph_search(self.tenant, str(EX.dependsOn)), [])
+        self.assertEqual(len(GraphStore().claims_for_revision(self.tenant, new.source_id, new.revision)), 2)
+
+    def test_two_claims_support_one_rdf_statement_and_graph_traversal(self):
+        ontology = self.select_template()
+        item = SourceItem('example:two', '1', 'Two sources of support',
+                          'dependsOn: Search\ndependsOn: Search',
+                          'http://testserver/t/acme/example/source/')
+        ingest(self.tenant, ontology, item)
+        claims = graph_search(self.tenant, str(EX.dependsOn))
+        self.assertEqual(len(claims), 2)
+        self.assertEqual(GraphStore().count(self.tenant, 'Statement'), 1)
+        self.assertEqual(claims[0].statement, claims[1].statement)
+        self.assertEqual([claim.evidence.line_number for claim in claims], [1, 2])
+
+    def test_two_source_items_can_support_one_statement(self):
+        ontology = self.select_template()
+        statement = RDFStatement.from_terms(
+            URIRef('https://example.com/products/atlas'), EX.dependsOn,
+            URIRef('https://example.com/components/search'),
+        )
+        for source_id in ('example:first', 'example:second'):
+            item = SourceItem(source_id, '1', source_id, 'dependsOn: Search',
+                              f'https://example.com/{source_id}')
+            GraphStore().write_revision(self.tenant, ontology, item, [], [
+                EvidenceRecord(1, item.content, f'{item.canonical_url}#L1', True,
+                               [0.0] * 63 + [1.0], statement),
+            ])
+        claims = graph_search(self.tenant, str(EX.dependsOn))
+        self.assertEqual(GraphStore().count(self.tenant, 'Statement'), 1)
+        self.assertEqual(GraphStore().count(self.tenant, 'Claim'), 2)
+        self.assertEqual({claim.source_revision.source_id for claim in claims},
+                         {'example:first', 'example:second'})
+
+    def test_rdf_literal_terms_round_trip_through_memgraph(self):
+        ontology = self.select_template()
+        subject, predicate = URIRef('https://example.com/item'), URIRef('https://example.com/title')
+        for revision, literal in [('lang', Literal('Bonjour', lang='fr')),
+                                  ('typed', Literal('007', datatype=XSD.integer,
+                                                    normalize=False))]:
+            item = SourceItem(f'example:{revision}', '1', revision, 'title: value',
+                              'https://example.com/item')
+            statement = RDFStatement.from_terms(subject, predicate, literal)
+            GraphStore().write_revision(self.tenant, ontology, item, [], [
+                EvidenceRecord(1, 'title: value', 'https://example.com/item#L1', True,
+                               [0.0] * 63 + [1.0], statement),
+            ])
+            restored = GraphStore().claims_for_revision(self.tenant, item.source_id, '1')[0].statement
+            self.assertEqual(restored.to_terms(), (subject, predicate, literal))
+            self.assertEqual(str(restored.to_terms()[2]), str(literal))
+
+    def test_rdf_blank_node_terms_round_trip_through_memgraph(self):
+        ontology = self.select_template()
+        terms = (BNode('subject-1'), URIRef('https://example.com/related'), BNode('object-1'))
+        item = SourceItem('example:blank', '1', 'Blank nodes', 'related: object',
+                          'https://example.com/blank')
+        GraphStore().write_revision(self.tenant, ontology, item, [], [
+            EvidenceRecord(1, item.content, 'https://example.com/blank#L1', True,
+                           [0.0] * 63 + [1.0], RDFStatement.from_terms(*terms)),
+        ])
+        restored = GraphStore().claims_for_revision(self.tenant, item.source_id, '1')[0].statement
+        self.assertEqual(restored.to_terms(), terms)
+        another = SourceItem('example:blank-2', '1', 'Another blank graph', 'related: object',
+                             'https://example.com/blank-2')
+        GraphStore().write_revision(self.tenant, ontology, another, [], [
+            EvidenceRecord(1, another.content, 'https://example.com/blank-2#L1', True,
+                           [0.0] * 63 + [1.0], RDFStatement.from_terms(*terms)),
+        ])
+        self.assertEqual(GraphStore().count(self.tenant, 'Statement'), 2)

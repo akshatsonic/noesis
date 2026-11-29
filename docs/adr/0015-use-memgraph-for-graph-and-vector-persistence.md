@@ -9,3 +9,20 @@ The first end-to-end ingestion path must persist extracted knowledge in a runnin
 Memgraph is a labeled property graph, so the application must define an explicit mapping from each RDF statement to graph data while retaining its subject, predicate, object, literal datatype or language where relevant, and ontology version. Separate source claims must remain distinct when they support the same statement. OWL parsing and any supported ontology semantics stay in the application; Memgraph is not assumed to provide RDF/SPARQL storage or OWL reasoning.
 
 Use a local Memgraph service and integration tests that exercise persistence, graph traversal, vector lookup, tenant isolation, and idempotent re-ingestion. Django's relational database can continue to hold portal and administrative state. Any outbound embedding or model call containing source content must continue through the tenant-approved destination gate established in ADR-0012.
+
+## Tracer-bullet mapping
+
+Memgraph 3.14 runs through Docker Compose with a named data volume. Django retains accounts, tenant membership, destination approvals, ontology text, and a `SourceRevision` portal read model. The active ingestion path writes graph and vector data to Memgraph. Legacy SQLite graph tables from ADR-0014 remain physically present for recovery, but Django no longer exposes their models or writes to them.
+
+| RDF or provenance element | Memgraph representation |
+| --- | --- |
+| Tenant identity | `Tenant` node with the Django tenant ID as its unique key. Every derived node also has `tenant_key`. |
+| Ontology revision and vocabulary | `OntologyVersion` node, linked to `OntologyTerm` nodes that retain declaration IRIs and kinds. A claim has `MAPPED_UNDER` to the revision. |
+| RDF subject and resource object | `Entity` nodes with exact term value and `iri` or `bnode` kind. Blank-node keys are scoped to a source revision. A resource statement also has a direct `RDF_RELATION` edge carrying its predicate IRI and statement key. |
+| Complete RDF statement | One `Statement` node stores subject value and kind, predicate IRI, object value and kind, literal datatype IRI, and language tag. The application reconstructs the RDFLib terms without changing literal lexical form. |
+| Source provenance | `SourceRevision` links to `Claim` and `Evidence`. Each claim links to one statement, one evidence line, and one ontology revision. The evidence node retains text and the precise anchor. |
+| Embedding | A 64-dimensional local hashed-token vector on each `Evidence` node. Memgraph's `evidence_embedding` vector index and `vector_search.search` perform lookup. |
+
+Stable keys and uniqueness constraints make writes idempotent. Two evidence lines can produce two distinct `Claim` nodes that both `ASSERTS` the same `Statement` node. A new source revision removes obsolete claims and marks prior evidence inactive, so vector retrieval excludes it. The Memgraph write completes before the SQL portal read model updates; a retry repairs a failed read-model write without duplicating graph results. These two stores do not share a distributed transaction.
+
+The vector index is global to this local instance. The tracer query fetches up to its 10,000-candidate capacity and filters by tenant before returning results. This preserves isolation but is not a scalable tenant-aware retrieval strategy. Local token hashing also gives lexical, rather than semantic, similarity. These limits must be revisited before large-scale or end-user search. OWL interpretation remains in the application as specified in ADR-0013; Memgraph does not supply RDF/SPARQL or OWL reasoning.
