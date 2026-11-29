@@ -21,6 +21,8 @@ Open <http://127.0.0.1:8000/>. Sign up, create a tenant, save the displayed join
 
 Before indexing, configure `NOESIS_EMBEDDING_API_KEY`; the default is OpenAI `text-embedding-3-large` with 3,072 dimensions. Set `NOESIS_EMBEDDING_PROVIDER`, `NOESIS_EMBEDDING_MODEL`, `NOESIS_EMBEDDING_BASE_URL`, and `NOESIS_EMBEDDING_DIMENSIONS` to select a compatible provider, model, endpoint, or supported dimension. A tenant administrator must approve the displayed embedding endpoint before source text is sent. Language and vision destinations remain separately configurable through `NOESIS_LANGUAGE_LABEL`, `NOESIS_LANGUAGE_URL`, `NOESIS_VISION_LABEL`, and `NOESIS_VISION_URL`. Endpoint changes need fresh approval. Set `NOESIS_MEMGRAPH_URI` if Memgraph is not at `bolt://127.0.0.1:7687`.
 
+To use local `embeddinggemma`, start Ollama and set `NOESIS_EMBEDDING_PROVIDER=ollama`, `NOESIS_EMBEDDING_MODEL=embeddinggemma`, `NOESIS_EMBEDDING_BASE_URL=http://127.0.0.1:11434`, and `NOESIS_EMBEDDING_DIMENSIONS=768`. Set `NOESIS_EMBEDDING_ALLOW_DOWNLOAD=true` to allow Ollama to download the model automatically when it is missing. With the Ollama provider, embeddings run locally and do not use the tenant's remote embedding approval.
+
 ## Demo: ontology to evidence
 
 1. Sign up and create a tenant. On its page, open **Choose or inspect ontology**, choose **Use provided template**, enter a name, and activate it.

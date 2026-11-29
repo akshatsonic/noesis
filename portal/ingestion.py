@@ -37,8 +37,10 @@ def example_item(canonical_url):
 
 
 def embed(text, tenant):
-    """Create an embedding through the tenant-approved configured provider."""
+    """Create an embedding through the configured remote or local provider."""
     provider = os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'openai').lower()
+    if provider == 'ollama':
+        return _ollama_embed(text)
     if provider != 'openai' and provider != 'openai-compatible':
         raise ValueError(f'Unsupported embedding provider: {provider}')
     model = os.environ.get('NOESIS_EMBEDDING_MODEL', 'text-embedding-3-large')
@@ -70,6 +72,47 @@ def embed(text, tenant):
         return [float(value) for value in vector]
 
     return send_source_content(tenant, 'embedding', payload, url, send)
+
+
+def _ollama_embed(text):
+    base_url = os.environ.get('NOESIS_EMBEDDING_BASE_URL', 'http://127.0.0.1:11434').rstrip('/')
+    model = os.environ.get('NOESIS_EMBEDDING_MODEL', 'embeddinggemma')
+    dimensions = int(os.environ.get('NOESIS_EMBEDDING_DIMENSIONS', '768'))
+    allow_download = os.environ.get('NOESIS_EMBEDDING_ALLOW_DOWNLOAD', '').lower() in ('1', 'true', 'yes')
+
+    def post(path, body):
+        request = urllib.request.Request(
+            f'{base_url}{path}', data=json.dumps(body).encode(), method='POST',
+            headers={'Content-Type': 'application/json'},
+        )
+        with urllib.request.urlopen(request, timeout=120) as response:
+            return json.loads(response.read())
+
+    try:
+        result = post('/api/embed', {'model': model, 'input': text})
+    except urllib.error.HTTPError as exc:
+        response_text = exc.read().decode(errors='replace')
+        if exc.code != 404 or not allow_download or 'not found' not in response_text.lower():
+            raise RuntimeError(f'Ollama embedding request failed: {response_text or exc}') from exc
+        try:
+            post('/api/pull', {'model': model, 'stream': False})
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as pull_exc:
+            raise RuntimeError(f'Could not download Ollama model {model}: {pull_exc}') from pull_exc
+        try:
+            result = post('/api/embed', {'model': model, 'input': text})
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError,
+                json.JSONDecodeError) as retry_exc:
+            raise RuntimeError(f'Ollama embedding failed after model download: {retry_exc}') from retry_exc
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f'Cannot reach local Ollama at {base_url}: {exc}') from exc
+    vectors = result.get('embeddings')
+    vector = vectors[0] if isinstance(vectors, list) and vectors else None
+    if not isinstance(vector, list) or len(vector) != dimensions or not all(
+        isinstance(value, (int, float)) and math.isfinite(value) for value in vector
+    ):
+        actual = len(vector) if isinstance(vector, list) else 'missing'
+        raise RuntimeError(f'Ollama model {model} returned {actual} dimensions; expected {dimensions}.')
+    return [float(value) for value in vector]
 
 
 def vector_search(tenant, query):

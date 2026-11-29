@@ -72,6 +72,65 @@ class TracerTests(TestCase):
         self.assertEqual(json.loads(request.data)['model'], 'text-embedding-3-large')
         self.assertEqual(json.loads(request.data)['dimensions'], 3072)
 
+    def test_embeddinggemma_uses_local_ollama_and_configured_dimensions(self):
+        import json
+        from portal.ingestion import embed
+
+        vector = [0.25] * 768
+
+        class Response:
+            def __init__(self, payload):
+                self.payload = payload
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self):
+                return json.dumps(self.payload).encode()
+
+        with patch.dict(os.environ, {
+            'NOESIS_EMBEDDING_PROVIDER': 'ollama',
+            'NOESIS_EMBEDDING_MODEL': 'embeddinggemma',
+            'NOESIS_EMBEDDING_BASE_URL': 'http://127.0.0.1:11434',
+            'NOESIS_EMBEDDING_DIMENSIONS': '768',
+        }, clear=False):
+            with patch('portal.ingestion.urllib.request.urlopen',
+                       return_value=Response({'embeddings': [vector]})) as urlopen:
+                self.assertEqual(embed('private source', self.tenant), vector)
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, 'http://127.0.0.1:11434/api/embed')
+        self.assertEqual(json.loads(request.data), {'model': 'embeddinggemma', 'input': 'private source'})
+
+    def test_embeddinggemma_pulls_missing_model_only_when_enabled(self):
+        import json
+        from portal.ingestion import embed
+        from urllib.error import HTTPError
+
+        vector = [0.5] * 768
+        embed_response = json.dumps({'embeddings': [vector]}).encode()
+        pull_response = json.dumps({'status': 'success'}).encode()
+
+        class Response:
+            def __init__(self, payload): self.payload = payload
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return self.payload
+
+        missing = HTTPError('http://127.0.0.1:11434/api/embed', 404,
+                            'model "embeddinggemma" not found', {},
+                            __import__('io').BytesIO(b'model "embeddinggemma" not found'))
+        with patch.dict(os.environ, {
+            'NOESIS_EMBEDDING_PROVIDER': 'ollama',
+            'NOESIS_EMBEDDING_MODEL': 'embeddinggemma',
+            'NOESIS_EMBEDDING_DIMENSIONS': '768',
+            'NOESIS_EMBEDDING_ALLOW_DOWNLOAD': 'true',
+        }, clear=False):
+            with patch('portal.ingestion.urllib.request.urlopen',
+                       side_effect=[missing, Response(pull_response), Response(embed_response)]) as urlopen:
+                self.assertEqual(embed('private source', self.tenant), vector)
+        self.assertEqual(urlopen.call_count, 3)
+        self.assertIn('/api/pull', urlopen.call_args_list[1].args[0].full_url)
+
     def test_template_extension_and_effective_vocabulary(self):
         first = self.select_template()
         self.assertContains(self.client.get(self.ontology_url()), 'A product component.')
