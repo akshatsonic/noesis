@@ -38,7 +38,7 @@ def example_item(canonical_url):
 
 def embed(text, tenant):
     """Create an embedding through the configured remote or local provider."""
-    provider = os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'openai').lower()
+    provider = os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'ollama').lower()
     if provider == 'ollama':
         return _ollama_embed(text)
     if provider != 'openai' and provider != 'openai-compatible':

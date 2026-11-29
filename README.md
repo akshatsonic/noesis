@@ -6,22 +6,26 @@ See the [implementation roadmap](ROADMAP.md), [glossary](GLOSSARY.md), [architec
 
 ## Run locally
 
-Requires Python 3.10 or newer, SQLite (included with Python), and Docker Compose. Memgraph is the graph and vector store.
+Install [Python 3.10+](https://www.python.org/downloads/), [Docker](https://docs.docker.com/get-docker/), and [Ollama](https://ollama.com/download). Memgraph runs in Docker; Ollama runs the local embedding model.
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-docker compose up -d --wait memgraph
 python -m pip install -r requirements.txt
+docker compose up -d --wait memgraph
 python manage.py migrate
 python manage.py runserver
 ```
 
-Open <http://127.0.0.1:8000/>. Sign up, create a tenant, save the displayed join code, and open its setup page. A second administrator can sign up in another browser session and join using the tenant slug and code. Tenant members can generate a new code; the previous code stops working. Sign in again after a server restart using the same local database.
+Start the Ollama app (or run `ollama serve` in another terminal), then download the default model once:
 
-Before indexing, configure `NOESIS_EMBEDDING_API_KEY`; the default is OpenAI `text-embedding-3-large` with 3,072 dimensions. Set `NOESIS_EMBEDDING_PROVIDER`, `NOESIS_EMBEDDING_MODEL`, `NOESIS_EMBEDDING_BASE_URL`, and `NOESIS_EMBEDDING_DIMENSIONS` to select a compatible provider, model, endpoint, or supported dimension. A tenant administrator must approve the displayed embedding endpoint before source text is sent. Language and vision destinations remain separately configurable through `NOESIS_LANGUAGE_LABEL`, `NOESIS_LANGUAGE_URL`, `NOESIS_VISION_LABEL`, and `NOESIS_VISION_URL`. Endpoint changes need fresh approval. Set `NOESIS_MEMGRAPH_URI` if Memgraph is not at `bolt://127.0.0.1:7687`.
+```sh
+ollama pull embeddinggemma
+```
 
-To use local `embeddinggemma`, start Ollama and set `NOESIS_EMBEDDING_PROVIDER=ollama`, `NOESIS_EMBEDDING_MODEL=embeddinggemma`, `NOESIS_EMBEDDING_BASE_URL=http://127.0.0.1:11434`, and `NOESIS_EMBEDDING_DIMENSIONS=768`. Set `NOESIS_EMBEDDING_ALLOW_DOWNLOAD=true` to allow Ollama to download the model automatically when it is missing. With the Ollama provider, embeddings run locally and do not use the tenant's remote embedding approval.
+Open <http://127.0.0.1:8000/>, sign up, create a tenant, choose an ontology, then select **Index example item**. The default embedding model is local `embeddinggemma` (768 dimensions); no API key or remote approval is needed. To let Noesis download the model on demand instead, set `NOESIS_EMBEDDING_ALLOW_DOWNLOAD=true` before starting Django. For a remote OpenAI-compatible provider, configure `NOESIS_EMBEDDING_PROVIDER=openai`, `NOESIS_EMBEDDING_MODEL=text-embedding-3-large`, `NOESIS_EMBEDDING_DIMENSIONS=3072`, and `NOESIS_EMBEDDING_API_KEY`; a tenant administrator must approve its destination. Set `NOESIS_MEMGRAPH_URI` only when Memgraph is not at `bolt://127.0.0.1:7687`.
+
+If Memgraph reports a vector index dimension mismatch after switching models, rebuild its index and re-embed stored evidence. To reset a disposable local graph instead, run `docker compose down -v` then `docker compose up -d --wait memgraph`; this deletes all Memgraph graph data.
 
 ## Demo: ontology to evidence
 
