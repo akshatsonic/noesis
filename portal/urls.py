@@ -17,4 +17,6 @@ urlpatterns = [
     path('t/<slug:slug>/join-code/', views.rotate_join_code, name='rotate_join_code'),
     path('t/<slug:slug>/content/', views.source_list, name='source_list'),
     path('t/<slug:slug>/content/<int:item_id>/', views.source_revision, name='source_revision'),
+    path('t/<slug:slug>/ontology/', views.ontology, name='ontology'),
+    path('t/<slug:slug>/example/index/', views.index_example, name='index_example'),
 ]

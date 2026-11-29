@@ -1,0 +1,14 @@
+{% extends 'portal/base.html' %}
+{% block title %}Customer ontology{% endblock %}
+{% block content %}
+<div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / Ontology</p>
+  <h1>Customer ontology</h1>{% if active %}<p>Active revision {{ active.number }} · {{ active.name }} ({{ active.source }})</p>{% endif %}</div>
+<section class="panel"><h2>Effective vocabulary</h2>
+  {% for term in terms %}<article class="term"><p><strong>{{ term.kind }}: {{ term.label|default:term.uri }}</strong></p>
+    <p><code>{{ term.uri }}</code></p><p>{{ term.comment }}</p></article>
+  {% empty %}<p>No ontology selected.</p>{% endfor %}
+</section>
+<section class="panel"><h2>Choose a new revision</h2><p>Provide Turtle declarations when extending or starting from scratch. Uploads accept Turtle or RDF/XML OWL. Invalid imports and unsupported constructs prevent activation.</p>
+  <form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}<button>Activate ontology</button></form>
+</section>
+{% endblock %}

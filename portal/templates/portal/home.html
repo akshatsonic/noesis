@@ -8,6 +8,13 @@
   <div><strong>Processing approvals</strong><span class="badge">{{ approved_count }} of 3 approved</span></div>
   <div><strong>Ingested content</strong><a href="{% url 'source_list' tenant.slug %}">{{ content_count }} items →</a></div>
 </div></section>
+<section class="panel"><h2>Customer ontology</h2>
+  {% if ontology %}<p>Active revision {{ ontology.number }} · {{ ontology.name }}</p>{% else %}<p>No ontology selected yet.</p>{% endif %}
+  <p><a href="{% url 'ontology' tenant.slug %}">Choose or inspect ontology →</a></p>
+</section>
+<section class="panel"><h2>Example source</h2><p>Index one structured product note using the active ontology.</p>
+  <form method="post" action="{% url 'index_example' tenant.slug %}">{% csrf_token %}<button>Index example item</button></form>
+</section>
 <section><h2>Processing destinations</h2><p>Source content can be sent only to the destination approved for this tenant and processing type. Changing a configured URL requires a new approval.</p>
   <div class="grid">{% for destination in destinations %}<article class="panel destination">
     <p class="eyebrow">{{ destination.kind }}</p><h3>{{ destination.label }}</h3><code>{{ destination.url }}</code>

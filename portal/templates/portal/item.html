@@ -4,4 +4,15 @@
 <div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / <a href="{% url 'source_list' tenant.slug %}">Content</a></p><h1>{{ item.title }}</h1>
   <p>Source ID {{ item.source_id }} · Revision {{ item.revision }} · <a href="{{ item.canonical_url }}" rel="noopener noreferrer">Original source ↗</a></p></div>
 <article class="panel content-body">{{ item.content|linebreaks }}</article>
+<section class="panel"><h2>Source claims and RDF relationships</h2>
+  {% for claim in claims %}<article class="claim"><p><strong>{{ claim.statement.subject }}</strong> →
+    <code>{{ claim.statement.predicate }}</code> → {{ claim.statement.object }}</p>
+    <p>Ontology revision {{ claim.ontology_version.number }} · {{ claim.status }} ·
+      <a href="{{ claim.evidence.anchor }}">Evidence line {{ claim.evidence.line_number }}</a>: {{ claim.evidence.text }}</p></article>
+  {% empty %}<p>No mapped claims.</p>{% endfor %}
+</section>
+<section class="panel"><h2>Unmapped evidence</h2>
+  {% for evidence in unmapped %}<p><a href="{{ evidence.anchor }}">Line {{ evidence.line_number }}</a>: {{ evidence.text }}</p>
+  {% empty %}<p>No unmapped lines.</p>{% endfor %}
+</section>
 {% endblock %}
