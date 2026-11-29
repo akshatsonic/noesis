@@ -119,14 +119,29 @@ STATIC_URL = 'static/'
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'tenant_list'
 LOGOUT_REDIRECT_URL = 'login'
+NOESIS_EMBEDDING_PROVIDER = os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'ollama').lower()
+NOESIS_EMBEDDING_BASE_URL = os.environ.get(
+    'NOESIS_EMBEDDING_BASE_URL',
+    'http://127.0.0.1:11434' if NOESIS_EMBEDDING_PROVIDER == 'ollama'
+    else 'https://api.openai.com/v1',
+).rstrip('/')
+NOESIS_EMBEDDING_DEFAULT_URL = (
+    f'{NOESIS_EMBEDDING_BASE_URL}/api/embed'
+    if NOESIS_EMBEDDING_PROVIDER == 'ollama'
+    else f'{NOESIS_EMBEDDING_BASE_URL}/embeddings'
+)
 NOESIS_PROCESSING_DESTINATIONS = {
     kind: (os.environ.get(f'NOESIS_{kind.upper()}_LABEL', 'OpenAI API'),
            os.environ.get(f'NOESIS_{kind.upper()}_URL', 'https://api.openai.com/v1'))
     for kind in ('language', 'vision', 'embedding')
 }
 NOESIS_PROCESSING_DESTINATIONS['embedding'] = (
-    os.environ.get('NOESIS_EMBEDDING_LABEL', 'OpenAI embeddings'),
-    os.environ.get('NOESIS_EMBEDDING_BASE_URL', 'https://api.openai.com/v1').rstrip('/') + '/embeddings',
+    os.environ.get(
+        'NOESIS_EMBEDDING_LABEL',
+        'Local embeddinggemma (Ollama)' if NOESIS_EMBEDDING_PROVIDER == 'ollama'
+        else 'OpenAI-compatible embeddings',
+    ),
+    os.environ.get('NOESIS_EMBEDDING_URL', NOESIS_EMBEDDING_DEFAULT_URL),
 )
 
 # Default primary key field type

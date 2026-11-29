@@ -14,7 +14,8 @@ from rdflib import BNode, Literal, URIRef
 
 
 VECTOR_INDEX = 'evidence_embedding'
-VECTOR_DIMENSION = int(os.environ.get('NOESIS_EMBEDDING_DIMENSIONS', '3072'))
+_DEFAULT_DIMENSIONS = '768' if os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'ollama').lower() == 'ollama' else '3072'
+VECTOR_DIMENSION = int(os.environ.get('NOESIS_EMBEDDING_DIMENSIONS', _DEFAULT_DIMENSIONS))
 LABELS = ('Tenant', 'OntologyVersion', 'OntologyTerm', 'SourceRevision',
           'Evidence', 'Entity', 'Statement', 'Claim')
 
@@ -238,8 +239,8 @@ class GraphStore:
                        tenant_key=tenant_key, line_number=entry.line_number,
                        text=entry.text, anchor=entry.anchor, mapped=entry.mapped,
                        embedding=entry.embedding,
-                       embedding_model=os.environ.get('NOESIS_EMBEDDING_MODEL', 'text-embedding-3-large'),
-                       embedding_provider=os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'openai'),
+                       embedding_model=os.environ.get('NOESIS_EMBEDDING_MODEL', 'embeddinggemma'),
+                       embedding_provider=os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'ollama'),
                        embedding_dimensions=VECTOR_DIMENSION).consume()
                 statement = entry.statement
                 if statement is None:
@@ -361,8 +362,8 @@ class GraphStore:
         with _driver() as driver, driver.session() as session:
             rows = session.run(query, embedding=query_vector,
                                tenant_key=str(tenant.graph_id), limit=limit,
-                               embedding_model=os.environ.get('NOESIS_EMBEDDING_MODEL', 'text-embedding-3-large'),
-                               embedding_provider=os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'openai'),
+                               embedding_model=os.environ.get('NOESIS_EMBEDDING_MODEL', 'embeddinggemma'),
+                               embedding_provider=os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'ollama'),
                                embedding_dimensions=VECTOR_DIMENSION)
             return [(row['similarity'], EvidenceView(row['line_number'], row['text'],
                                                      row['anchor'], row['mapped']))
