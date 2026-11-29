@@ -1,0 +1,3 @@
+# Sync source items incrementally
+
+Each connector will identify source items and their revisions so routine syncs process changed material instead of rebuilding all knowledge. A connector owns its cursor, which may be a timestamp, event position, commit SHA, or source version. Changed revisions replace old derived claims and embeddings rather than merely appending facts. Processing is idempotent, time-based scans overlap safely, and periodic reconciliation catches missed events, deletions, and permission changes. A full reindex refetches all currently available data from the selected sources; it does not replay retained source snapshots. When an item is deleted or loses access, its derived knowledge must cease to appear in results.

@@ -1,0 +1,3 @@
+# Index selected GitHub branch history
+
+Tenant administrators select repositories and a branch in each repository for indexing. GitHub extraction includes the selected branch's current code and its reachable commit history. Each commit is represented with its hash, author, time, changed files, and actual diff so the knowledge base knows what changed; relevant pull requests are linked where available to capture the stated reasons. The platform does not retain a full copy of every file at every commit. If a branch rewrite makes an indexed commit unreachable, a full reindex marks knowledge supported only by that commit as no longer current while retaining an audit record that it was previously indexed.

@@ -1,0 +1,3 @@
+# Version ontologies and support full reindexing
+
+Keep each tenant's ontology revisions identifiable and preserve which revision was used to map existing knowledge. When an ontology changes, the tenant may remap affected data and may also reindex all connected source data. Build a new searchable version and switch users to it after validation. Updates to provided ontology templates require each tenant to opt in. This avoids silently changing the meaning of existing graph relationships or exposing a partially rebuilt graph, and gives the tenant a recovery path when its schema or extraction logic changes.

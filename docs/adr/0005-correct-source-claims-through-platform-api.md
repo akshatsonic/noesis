@@ -1,0 +1,3 @@
+# Correct source claims through the platform API
+
+Administrators and application services correct extracted knowledge through a platform API that keeps the graph, vector indexes, and correction record consistent. Rejecting one source claim does not reject independent support from another source; suppressing a relationship across sources is a separate explicit action. Corrections include a reason and remain effective across later syncs and reindexing. An edited source revision is re-evaluated, while the old correction remains in the audit history; an unchanged assertion must not silently regain approval. Direct deletion of a graph triple was considered but would lose source-level distinctions and allow the same extraction to recreate it.
