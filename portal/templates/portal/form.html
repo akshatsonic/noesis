@@ -1,0 +1,7 @@
+{% extends 'portal/base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<section class="narrow panel"><p class="eyebrow">Tenant administration</p><h1>{{ title }}</h1>
+  <form method="post">{% csrf_token %}{{ form.as_p }}<button>{{ action }}</button></form>
+</section>
+{% endblock %}

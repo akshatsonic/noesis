@@ -1,0 +1,7 @@
+{% extends 'portal/base.html' %}
+{% block title %}{{ item.title }}{% endblock %}
+{% block content %}
+<div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / <a href="{% url 'source_list' tenant.slug %}">Content</a></p><h1>{{ item.title }}</h1>
+  <p>Source ID {{ item.source_id }} · Revision {{ item.revision }} · <a href="{{ item.canonical_url }}" rel="noopener noreferrer">Original source ↗</a></p></div>
+<article class="panel content-body">{{ item.content|linebreaks }}</article>
+{% endblock %}

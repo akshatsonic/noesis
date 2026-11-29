@@ -1,0 +1,9 @@
+{% extends 'portal/base.html' %}
+{% block title %}Join tenant{% endblock %}
+{% block content %}
+<section class="narrow panel"><p class="eyebrow">Invitation</p><h1>Join a tenant</h1><p>Ask a tenant administrator for its slug and current join code.</p>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post">{% csrf_token %}<p><label for="slug">Tenant slug</label><input id="slug" name="slug" required></p>
+    <p><label for="code">Join code</label><input id="code" name="code" required></p><button>Join tenant</button></form>
+</section>
+{% endblock %}

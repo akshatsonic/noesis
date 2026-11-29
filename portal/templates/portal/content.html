@@ -1,0 +1,7 @@
+{% extends 'portal/base.html' %}
+{% block title %}Ingested content{% endblock %}
+{% block content %}
+<div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / Content</p><h1>Ingested content</h1></div>
+<div class="panel">{% for item in items %}<p><a href="{% url 'source_item' tenant.slug item.pk %}">{{ item.title }}</a> <small>Revision {{ item.revision }}</small></p>
+{% empty %}<p>No source content has been ingested yet. Connector ingestion arrives in a later ticket.</p>{% endfor %}</div>
+{% endblock %}

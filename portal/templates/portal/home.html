@@ -1,0 +1,21 @@
+{% extends 'portal/base.html' %}
+{% block title %}{{ tenant.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><p class="eyebrow">Tenant / {{ tenant.slug }}</p><h1>{{ tenant.name }}</h1><p>Setup status and approved model processing destinations.</p></div>
+<section class="panel"><h2>Setup status</h2><div class="status-grid">
+  <div><strong>Account</strong><span class="badge good">Ready</span></div>
+  <div><strong>Tenant</strong><span class="badge good">Ready</span></div>
+  <div><strong>Processing approvals</strong><span class="badge">{{ approved_count }} of 3 approved</span></div>
+  <div><strong>Ingested content</strong><a href="{% url 'source_list' tenant.slug %}">{{ content_count }} items →</a></div>
+</div></section>
+<section><h2>Processing destinations</h2><p>Source content can be sent only to the destination approved for this tenant and processing type. Changing a configured URL requires a new approval.</p>
+  <div class="grid">{% for destination in destinations %}<article class="panel destination">
+    <p class="eyebrow">{{ destination.kind }}</p><h3>{{ destination.label }}</h3><code>{{ destination.url }}</code>
+    {% if destination.approved %}<p class="badge good">Approved</p><form method="post" action="{% url 'revoke_destination' tenant.slug destination.kind %}">{% csrf_token %}<button class="secondary">Revoke approval</button></form>
+    {% else %}<p class="badge">Approval required</p><form method="post" action="{% url 'approve_destination' tenant.slug destination.kind %}">{% csrf_token %}<button>Approve destination</button></form>{% endif %}
+  </article>{% endfor %}</div>
+</section>
+<section class="panel"><h2>Administrator access</h2><p>All administrators in this tenant can inspect its ingested content.</p>
+  <form method="post" action="{% url 'rotate_join_code' tenant.slug %}">{% csrf_token %}<button class="secondary">Generate a new join code</button></form>
+</section>
+{% endblock %}
