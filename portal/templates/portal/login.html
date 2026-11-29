@@ -1,0 +1,9 @@
+{% extends 'portal/base.html' %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<section class="narrow panel"><p class="eyebrow">Tenant administration</p><h1>Sign in</h1>
+  <p>Access your tenant setup and processing approvals.</p>
+  <form method="post">{% csrf_token %}{{ form.as_p }}<button>Sign in</button></form>
+  <p>New here? <a href="{% url 'signup' %}">Create an admin account</a>.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% extends 'portal/base.html' %}
+{% block title %}Join code{% endblock %}
+{% block content %}
+<section class="narrow panel"><p class="eyebrow">Tenant invitation</p><h1>{{ tenant.name }} is ready</h1>
+  <p>Share this one time code with administrators you trust. It is shown only on this page. You can generate a new code later.</p>
+  <p>Tenant slug: <strong>{{ tenant.slug }}</strong></p><code class="code">{{ join_code }}</code>
+  <p><a class="button" href="{% url 'tenant_home' tenant.slug %}">Open tenant</a></p>
+</section>
+{% endblock %}

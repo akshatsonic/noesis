@@ -1,0 +1,10 @@
+{% extends 'portal/base.html' %}
+{% block title %}Your tenants{% endblock %}
+{% block content %}
+<div class="page-head"><p class="eyebrow">Overview</p><h1>Your tenants</h1><p>Choose a tenant to view its setup and content.</p></div>
+<div class="grid">
+  {% for tenant in tenants %}<a class="panel tenant-card" href="{% url 'tenant_home' tenant.slug %}"><h2>{{ tenant.name }}</h2><p>Open tenant →</p></a>
+  {% empty %}<div class="panel"><h2>No tenants yet</h2><p>Create one or use an invitation code to join.</p></div>{% endfor %}
+</div>
+<div class="actions"><a class="button" href="{% url 'tenant_create' %}">Create tenant</a><a class="button secondary" href="{% url 'tenant_join' %}">Join tenant</a></div>
+{% endblock %}

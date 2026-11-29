@@ -1,0 +1,20 @@
+from django.contrib.auth import views as auth_views
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path('', views.index, name='index'),
+    path('signup/', views.signup, name='signup'),
+    path('login/', auth_views.LoginView.as_view(template_name='portal/login.html'), name='login'),
+    path('logout/', auth_views.LogoutView.as_view(), name='logout'),
+    path('tenants/', views.tenant_list, name='tenant_list'),
+    path('tenants/create/', views.tenant_create, name='tenant_create'),
+    path('tenants/join/', views.tenant_join, name='tenant_join'),
+    path('t/<slug:slug>/', views.tenant_home, name='tenant_home'),
+    path('t/<slug:slug>/destinations/<str:kind>/approve/', views.approve_destination, name='approve_destination'),
+    path('t/<slug:slug>/destinations/<str:kind>/revoke/', views.revoke_destination, name='revoke_destination'),
+    path('t/<slug:slug>/join-code/', views.rotate_join_code, name='rotate_join_code'),
+    path('t/<slug:slug>/content/', views.source_list, name='source_list'),
+    path('t/<slug:slug>/content/<int:item_id>/', views.source_revision, name='source_revision'),
+]
