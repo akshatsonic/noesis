@@ -7,12 +7,13 @@ from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from .forms import OntologyForm, SignupForm, TenantForm
 from .models import DestinationApproval, Membership, OntologyVersion, SourceRevision, Tenant
 from .ontology import OntologyError, TEMPLATE, describe, parse_ontology
-from .ingestion import example_item, ingest
+from .ingestion import EXAMPLE_CONTENT, example_item, ingest
 
 
 def index(request):
@@ -203,5 +204,14 @@ def index_example(request, slug):
     active = OntologyVersion.objects.filter(tenant=tenant, active=True).first()
     if active is None:
         return HttpResponse('Choose an ontology before indexing the example item.', status=409)
-    item = ingest(tenant, active, example_item())
+    canonical_url = request.build_absolute_uri(reverse('example_source', args=[slug]))
+    item = ingest(tenant, active, example_item(canonical_url))
     return redirect('source_revision', slug=slug, item_id=item.pk)
+
+
+@login_required
+def example_source(request, slug):
+    tenant = member_tenant(request, slug)
+    return render(request, 'portal/example_source.html', {
+        'tenant': tenant, 'lines': list(enumerate(EXAMPLE_CONTENT.splitlines(), start=1)),
+    })

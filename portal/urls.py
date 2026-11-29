@@ -19,4 +19,5 @@ urlpatterns = [
     path('t/<slug:slug>/content/<int:item_id>/', views.source_revision, name='source_revision'),
     path('t/<slug:slug>/ontology/', views.ontology, name='ontology'),
     path('t/<slug:slug>/example/index/', views.index_example, name='index_example'),
+    path('t/<slug:slug>/example/source/', views.example_source, name='example_source'),
 ]

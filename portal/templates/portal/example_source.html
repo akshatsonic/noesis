@@ -1,0 +1,7 @@
+{% extends 'portal/base.html' %}
+{% block title %}Atlas product note{% endblock %}
+{% block content %}
+<div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / Example source</p>
+<h1>Atlas product note</h1><p>Original example item · example:atlas · revision 1</p></div>
+<article class="panel"><ol>{% for number, line in lines %}<li id="L{{ number }}"><code>{{ line }}</code></li>{% endfor %}</ol></article>
+{% endblock %}

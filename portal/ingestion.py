@@ -4,6 +4,7 @@ import hashlib
 import math
 import re
 from dataclasses import dataclass
+from urllib.parse import quote
 
 from django.db import transaction
 from rdflib import Graph, RDF, RDFS, OWL
@@ -20,11 +21,14 @@ class SourceItem:
     canonical_url: str
 
 
-def example_item():
+EXAMPLE_CONTENT = 'Product: Atlas\nname: Atlas\ndependsOn: Search\nOwner: Product team'
+
+
+def example_item(canonical_url):
     return SourceItem(
         source_id='example:atlas', revision='1', title='Atlas product note',
-        canonical_url='https://example.com/notes/atlas',
-        content='Product: Atlas\nname: Atlas\ndependsOn: Search\nOwner: Product team',
+        canonical_url=canonical_url,
+        content=EXAMPLE_CONTENT,
     )
 
 
@@ -93,7 +97,7 @@ def ingest(tenant, ontology_version, item):
             predicate, obj, literal = str(RDF.type), str(term), False
         elif kind == OWL.ObjectProperty:
             predicate = str(term)
-            obj = f'https://noesis.example/entity/{tenant.pk}/{value.strip().casefold().replace(" ", "-")}'
+            obj = f'https://noesis.example/entity/{tenant.pk}/{quote(value.strip().casefold(), safe="")}'
             literal = False
         else:
             predicate, obj, literal = str(term), value.strip(), True

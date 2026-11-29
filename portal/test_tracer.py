@@ -52,11 +52,15 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
         unsupported = TEMPLATE + 'ex:Product <http://www.w3.org/2000/01/rdf-schema#subClassOf> ex:Component .'
         page = self.client.post(self.ontology_url(), {'mode': 'scratch', 'name': 'Bad', 'rdf_text': unsupported})
         self.assertContains(page, 'Unsupported OWL construct')
+        undeclared = TEMPLATE + 'ex:Unknown rdfs:label "Hidden" .'
+        page = self.client.post(self.ontology_url(), {'mode': 'scratch', 'name': 'Bad', 'rdf_text': undeclared})
+        self.assertContains(page, 'Annotation on undeclared class or property')
         self.assertEqual(OntologyVersion.objects.filter(tenant=self.tenant).count(), 1)
 
     def test_ontology_and_source_routes_are_tenant_isolated(self):
         self.select_template()
-        item = ingest(self.tenant, OntologyVersion.objects.get(active=True), example_item())
+        item = ingest(self.tenant, OntologyVersion.objects.get(active=True),
+                      example_item('http://testserver/t/acme/example/source/'))
         other = Tenant.objects.create(name='Other', slug='other')
         outsider = get_user_model().objects.create_user('outsider', password='safe password 123')
         Membership.objects.create(tenant=other, user=outsider)
@@ -64,6 +68,7 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
         self.assertEqual(self.client.get(self.ontology_url()).status_code, 404)
         self.assertEqual(self.client.post(reverse('index_example', args=['acme'])).status_code, 404)
         self.assertEqual(self.client.get(reverse('source_revision', args=['acme', item.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('example_source', args=['acme'])).status_code, 404)
         self.assertEqual(list(graph_search(other, str(EX.dependsOn))), [])
         self.assertEqual(vector_search(other, 'Search'), [])
 
@@ -80,14 +85,16 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
         self.assertEqual(claim.ontology_version, ontology)
         self.assertEqual(claim.source_revision.source_id, 'example:atlas')
         self.assertEqual(claim.source_revision.revision, '1')
-        self.assertEqual(claim.source_revision.canonical_url, 'https://example.com/notes/atlas')
-        self.assertEqual(claim.evidence.anchor, 'https://example.com/notes/atlas#L3')
+        self.assertEqual(claim.source_revision.canonical_url, 'http://testserver/t/acme/example/source/')
+        self.assertEqual(claim.evidence.anchor, 'http://testserver/t/acme/example/source/#L3')
         self.assertEqual(claim.evidence.text, 'dependsOn: Search')
         self.assertEqual(vector_search(self.tenant, 'dependsOn Search')[0][1], claim.evidence)
         page = self.client.get(first['Location'])
         self.assertContains(page, 'Source claims and RDF relationships')
         self.assertContains(page, 'Owner: Product team')
         self.assertContains(page, '#L3')
+        self.assertContains(self.client.get(reverse('example_source', args=['acme'])),
+                            '<li id="L3"><code>dependsOn: Search</code></li>', html=True)
 
     def test_index_requires_active_ontology(self):
         response = self.client.post(reverse('index_example', args=['acme']))
@@ -96,7 +103,8 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
 
     def test_new_source_revision_replaces_derived_results(self):
         ontology = self.select_template()
-        old = ingest(self.tenant, ontology, example_item())
+        old = ingest(self.tenant, ontology,
+                     example_item('http://testserver/t/acme/example/source/'))
         changed = SourceItem('example:atlas', '2', 'Atlas product note',
                              'Product: Atlas\nname: Atlas 2', 'https://example.com/notes/atlas')
         new = ingest(self.tenant, ontology, changed)

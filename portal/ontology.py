@@ -1,6 +1,6 @@
 """Supported OWL vocabulary and immutable effective ontology snapshots."""
 
-from rdflib import Graph, Namespace, RDF, RDFS, OWL, URIRef
+from rdflib import Graph, Namespace, RDF, RDFS, OWL, URIRef, Literal
 
 EX = Namespace('https://noesis.example/ontology#')
 TEMPLATE = '''@prefix ex: <https://noesis.example/ontology#> .
@@ -28,6 +28,7 @@ def parse_ontology(data, format='turtle'):
     except Exception as exc:
         raise OntologyError(f'Invalid ontology syntax: {exc}') from exc
     diagnostics = []
+    declared = {subject for owl_type in TYPES for subject in graph.subjects(RDF.type, owl_type)}
     for subject, predicate, obj in graph:
         if predicate == OWL.imports:
             diagnostics.append(f'Invalid import {obj}: external imports are not loaded; include its declarations in the upload.')
@@ -37,6 +38,11 @@ def parse_ontology(data, format='turtle'):
             diagnostics.append(f'Unsupported OWL construct or predicate: {predicate}.')
         if not isinstance(subject, URIRef):
             diagnostics.append('Unsupported blank-node ontology declaration.')
+        if predicate in (RDFS.label, RDFS.comment):
+            if subject not in declared:
+                diagnostics.append(f'Annotation on undeclared class or property: {subject}.')
+            if not isinstance(obj, Literal):
+                diagnostics.append(f'Annotation must have a literal value: {subject}.')
     if diagnostics:
         raise OntologyError('\n'.join(sorted(set(diagnostics))))
     return graph
@@ -45,8 +51,8 @@ def parse_ontology(data, format='turtle'):
 def describe(graph):
     return [
         {'uri': str(subject), 'kind': kind,
-         'label': str(next(iter(graph.objects(subject, RDFS.label)), '')),
-         'comment': str(next(iter(graph.objects(subject, RDFS.comment)), ''))}
+         'label': ', '.join(sorted(str(value) for value in graph.objects(subject, RDFS.label))),
+         'comment': '; '.join(sorted(str(value) for value in graph.objects(subject, RDFS.comment)))}
         for owl_type, kind in TYPES.items()
         for subject in sorted(graph.subjects(RDF.type, owl_type), key=str)
     ]

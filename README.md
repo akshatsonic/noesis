@@ -24,7 +24,7 @@ Three processing destinations appear on the tenant setup page. The local default
 
 1. Sign up and create a tenant. On its page, open **Choose or inspect ontology**, choose **Use provided template**, enter a name, and activate it.
 2. Inspect the effective classes and properties, including their labels and comments, and the active revision number. To extend it, choose **Extend active ontology** and supply Turtle declarations. You can also start from scratch or upload a UTF-8 Turtle `.ttl` or RDF/XML `.owl` file. Invalid imports and unsupported constructs are shown on the form without changing the active revision.
-3. Return to the tenant page and select **Index example item**. Inspect its stable `example:atlas` source ID, revision `1`, canonical link, claims, RDF relationships, line anchors, and unmapped owner line. Press the button again to see idempotent processing.
+3. Return to the tenant page and select **Index example item**. Inspect its stable `example:atlas` source ID, revision `1`, canonical link to the tenant-scoped original example page, claims, RDF relationships, working line anchors, and unmapped owner line. Press the button again to see idempotent processing.
 4. In another terminal, run `python manage.py demo_retrieval YOUR_TENANT_SLUG` to see a tenant-scoped graph lookup for `dependsOn` and a vector similarity lookup for `dependsOn Search`.
 
 All administrators in a tenant can inspect its content; there are no per-administrator source ACLs. The example connector is deliberately one structured product note. It exercises the ingestion contracts without implementing GitHub, Slack, or Confluence.

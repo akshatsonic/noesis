@@ -9,7 +9,7 @@
     <code>{{ claim.statement.predicate }}</code> → {{ claim.statement.object }}</p>
     <p>Ontology revision {{ claim.ontology_version.number }} · {{ claim.status }} ·
       <a href="{{ claim.evidence.anchor }}">Evidence line {{ claim.evidence.line_number }}</a>: {{ claim.evidence.text }}</p></article>
-  {% empty %}<p>No mapped claims.</p>{% endfor %}
+  {% empty %}<p>No mapped claims. No source lines matched the active ontology; inspect the unmapped evidence below.</p>{% endfor %}
 </section>
 <section class="panel"><h2>Unmapped evidence</h2>
   {% for evidence in unmapped %}<p><a href="{{ evidence.anchor }}">Line {{ evidence.line_number }}</a>: {{ evidence.text }}</p>
