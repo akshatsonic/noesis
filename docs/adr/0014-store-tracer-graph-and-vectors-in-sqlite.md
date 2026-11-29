@@ -1,3 +1,7 @@
+---
+status: superseded by ADR-0015
+---
+
 # Store the tracer graph and vectors in SQLite
 
 For the one-item tracer bullet, Django models in the local SQLite database store tenant-scoped RDF statement terms, source claims, evidence anchors, source revisions, ontology revisions, and vector coordinates. RDFLib handles ontology parsing, while `RDFStatement` is the persisted triple index. A graph lookup filters claims by tenant and predicate so a statement without current source support is not returned. A uniqueness constraint deduplicates identical statements while separate source claims retain their evidence and provenance.
