@@ -1,8 +1,10 @@
 """A runnable, local example connector and ontology-guided extraction path."""
 
-import hashlib
+import json
 import math
-import re
+import os
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from urllib.parse import quote
 
@@ -11,6 +13,7 @@ from rdflib import Graph, RDF, RDFS, OWL, URIRef, Literal
 
 from .graph import EvidenceRecord, GraphStore, RDFStatement
 from .models import SourceRevision
+from .processing import send_source_content
 
 
 @dataclass(frozen=True)
@@ -33,19 +36,44 @@ def example_item(canonical_url):
     )
 
 
-def embed(text):
-    """Small local hashed token vector; no source content leaves the process."""
-    coordinates = [0.0] * 64
-    for token in re.findall(r'[a-z0-9]+', text.lower()):
-        digest = hashlib.sha256(token.encode()).digest()
-        index = int.from_bytes(digest[:2], 'big') % len(coordinates)
-        coordinates[index] += 1 if digest[2] % 2 else -1
-    norm = math.sqrt(sum(value * value for value in coordinates)) or 1
-    return [value / norm for value in coordinates]
+def embed(text, tenant):
+    """Create an embedding through the tenant-approved configured provider."""
+    provider = os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'openai').lower()
+    if provider != 'openai' and provider != 'openai-compatible':
+        raise ValueError(f'Unsupported embedding provider: {provider}')
+    model = os.environ.get('NOESIS_EMBEDDING_MODEL', 'text-embedding-3-large')
+    dimensions = int(os.environ.get('NOESIS_EMBEDDING_DIMENSIONS', '3072'))
+    base_url = os.environ.get('NOESIS_EMBEDDING_BASE_URL', 'https://api.openai.com/v1').rstrip('/')
+    api_key = os.environ.get('NOESIS_EMBEDDING_API_KEY', '')
+    if not api_key:
+        raise RuntimeError('Set NOESIS_EMBEDDING_API_KEY before indexing source content.')
+    url = f'{base_url}/embeddings'
+    payload = json.dumps({'model': model, 'input': text, 'dimensions': dimensions}).encode()
+
+    def send(destination, content):
+        request = urllib.request.Request(destination, data=content, method='POST', headers={
+            'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json',
+        })
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                result = json.loads(response.read())
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f'Embedding request failed: {exc}') from exc
+        try:
+            vector = result['data'][0]['embedding']
+        except (KeyError, IndexError, TypeError) as exc:
+            raise RuntimeError('Embedding response has no vector.') from exc
+        if len(vector) != dimensions or not all(
+            isinstance(value, (int, float)) and math.isfinite(value) for value in vector
+        ):
+            raise RuntimeError(f'Embedding response must contain {dimensions} numeric dimensions.')
+        return [float(value) for value in vector]
+
+    return send_source_content(tenant, 'embedding', payload, url, send)
 
 
 def vector_search(tenant, query):
-    return GraphStore().vector_search(tenant, embed(query))
+    return GraphStore().vector_search(tenant, embed(query, tenant))
 
 
 def graph_search(tenant, predicate):
@@ -84,7 +112,8 @@ def ingest(tenant, ontology_version, item):
             else:
                 predicate, obj = term, Literal(value.strip())
             statement = RDFStatement.from_terms(subject, predicate, obj)
-        evidence.append(EvidenceRecord(line_number, line, anchor, mapped, embed(line), statement))
+        evidence.append(EvidenceRecord(line_number, line, anchor, mapped,
+                                       embed(line, tenant), statement))
     terms = [(str(term), str(owl_type)) for owl_type in (OWL.Class, OWL.ObjectProperty,
              OWL.DatatypeProperty) for term in graph.subjects(RDF.type, owl_type)]
     GraphStore().write_revision(tenant, ontology_version, item, terms, evidence)

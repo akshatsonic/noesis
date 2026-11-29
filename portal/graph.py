@@ -14,7 +14,7 @@ from rdflib import BNode, Literal, URIRef
 
 
 VECTOR_INDEX = 'evidence_embedding'
-VECTOR_DIMENSION = 64
+VECTOR_DIMENSION = int(os.environ.get('NOESIS_EMBEDDING_DIMENSIONS', '3072'))
 LABELS = ('Tenant', 'OntologyVersion', 'OntologyTerm', 'SourceRevision',
           'Evidence', 'Entity', 'Statement', 'Claim')
 
@@ -171,7 +171,8 @@ class GraphStore:
             indexes = {row['index_name']: row for row in session.run('SHOW VECTOR INDEX INFO')}
             if VECTOR_INDEX not in indexes:
                 session.run("CREATE VECTOR INDEX evidence_embedding ON :Evidence(embedding) "
-                            "WITH CONFIG {'dimension': 64, 'capacity': 10000, 'metric': 'cos'}").consume()
+                            f"WITH CONFIG {{'dimension': {VECTOR_DIMENSION}, "
+                            "'capacity': 10000, 'metric': 'cos'}").consume()
             elif indexes[VECTOR_INDEX]['dimension'] != VECTOR_DIMENSION:
                 raise RuntimeError('Memgraph evidence vector index has the wrong dimension.')
 
@@ -228,12 +229,18 @@ class GraphStore:
                     MERGE (e:Evidence {key: $key})
                     SET e.tenant_key = $tenant_key, e.line_number = $line_number,
                         e.text = $text, e.anchor = $anchor, e.mapped = $mapped,
-                        e.embedding = $embedding, e.active = true
+                        e.embedding = $embedding, e.active = true,
+                        e.embedding_model = $embedding_model,
+                        e.embedding_provider = $embedding_provider,
+                        e.embedding_dimensions = $embedding_dimensions
                     MERGE (r)-[:HAS_EVIDENCE]->(e)''',
                        revision_key=revision_key, key=evidence_key,
                        tenant_key=tenant_key, line_number=entry.line_number,
                        text=entry.text, anchor=entry.anchor, mapped=entry.mapped,
-                       embedding=entry.embedding).consume()
+                       embedding=entry.embedding,
+                       embedding_model=os.environ.get('NOESIS_EMBEDDING_MODEL', 'text-embedding-3-large'),
+                       embedding_provider=os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'openai'),
+                       embedding_dimensions=VECTOR_DIMENSION).consume()
                 statement = entry.statement
                 if statement is None:
                     continue
@@ -344,13 +351,19 @@ class GraphStore:
         query = '''CALL vector_search.search('evidence_embedding', 10000, $embedding)
             YIELD node, similarity
             WITH node, similarity WHERE node.tenant_key = $tenant_key AND node.active = true
+                AND node.embedding_model = $embedding_model
+                AND node.embedding_provider = $embedding_provider
+                AND node.embedding_dimensions = $embedding_dimensions
             RETURN node.line_number AS line_number, node.text AS text,
                    node.anchor AS anchor, node.mapped AS mapped,
                    similarity AS similarity
             ORDER BY similarity DESC LIMIT $limit'''
         with _driver() as driver, driver.session() as session:
             rows = session.run(query, embedding=query_vector,
-                               tenant_key=str(tenant.graph_id), limit=limit)
+                               tenant_key=str(tenant.graph_id), limit=limit,
+                               embedding_model=os.environ.get('NOESIS_EMBEDDING_MODEL', 'text-embedding-3-large'),
+                               embedding_provider=os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'openai'),
+                               embedding_dimensions=VECTOR_DIMENSION)
             return [(row['similarity'], EvidenceView(row['line_number'], row['text'],
                                                      row['anchor'], row['mapped']))
                     for row in rows]
