@@ -95,6 +95,7 @@ class EvidenceRecord:
     mapped: bool
     embedding: list[float]
     statement: RDFStatement | None = None
+    context: dict = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +104,7 @@ class EvidenceView:
     text: str
     anchor: str
     mapped: bool
+    context: dict = None
 
 
 @dataclass(frozen=True)
@@ -139,7 +141,8 @@ def _statement_from_row(row):
 def _claim_from_row(row):
     return ClaimView(
         _statement_from_row(row),
-        EvidenceView(row['line_number'], row['text'], row['anchor'], True),
+        EvidenceView(row['line_number'], row['text'], row['anchor'], True,
+                     json.loads(row['context_json'] or '{}')),
         OntologyView(row['ontology_number']),
         SourceView(row['source_id'], row['revision'], row['canonical_url']),
         row['status'],
@@ -152,6 +155,7 @@ st.blank_node_scope AS blank_node_scope,
 st.object_value AS object, st.object_is_literal AS object_is_literal,
 st.datatype_iri AS datatype_iri, st.language AS language,
 e.line_number AS line_number, e.text AS text, e.anchor AS anchor,
+e.context_json AS context_json,
 o.number AS ontology_number, r.source_id AS source_id,
 r.revision AS revision, r.canonical_url AS canonical_url, c.status AS status'''
 
@@ -184,9 +188,10 @@ class GraphStore:
         revision_key = key_for(tenant_key, item.source_id, item.revision)
 
         def write(tx):
-            existing = tx.run('MATCH (r:SourceRevision {key: $key}) RETURN r.ingested AS ingested',
+            existing = tx.run('MATCH (r:SourceRevision {key: $key}) '
+                              'RETURN r.ingested AS ingested, r.deleted AS deleted',
                               key=revision_key).single()
-            if existing and existing['ingested']:
+            if existing and existing['ingested'] and not existing['deleted']:
                 return False
             tx.run('MERGE (t:Tenant {key: $key}) SET t.slug = $slug',
                    key=tenant_key, slug=tenant.slug).consume()
@@ -219,17 +224,24 @@ class GraphStore:
                 SET r.tenant_key = $tenant_key, r.source_id = $source_id,
                     r.revision = $revision, r.title = $title,
                     r.content = $content, r.canonical_url = $canonical_url,
-                    r.ontology_key = $ontology_key
+                    r.ontology_key = $ontology_key, r.deleted = false,
+                    r.connector_key = $connector_key, r.source_key = $source_key,
+                    r.metadata_json = $metadata_json, r.attachments_json = $attachments_json
                 MERGE (t)-[:HAS_SOURCE_REVISION]->(r)''',
                    tenant_key=tenant_key, key=revision_key, source_id=item.source_id,
                    revision=item.revision, title=item.title, content=item.content,
-                   canonical_url=item.canonical_url, ontology_key=ontology_key).consume()
+                   canonical_url=item.canonical_url, ontology_key=ontology_key,
+                   connector_key=getattr(item, 'connector_key', 'legacy'),
+                   source_key=getattr(item, 'source_key', ''),
+                   metadata_json=json.dumps(dict(item.metadata), ensure_ascii=False),
+                   attachments_json=json.dumps([attachment.__dict__ for attachment in item.attachments], ensure_ascii=False)).consume()
             for entry in evidence:
                 evidence_key = key_for(revision_key, entry.line_number)
                 tx.run('''MATCH (r:SourceRevision {key: $revision_key})
                     MERGE (e:Evidence {key: $key})
                     SET e.tenant_key = $tenant_key, e.line_number = $line_number,
                         e.text = $text, e.anchor = $anchor, e.mapped = $mapped,
+                        e.context_json = $context_json,
                         e.embedding = $embedding, e.active = true,
                         e.embedding_model = $embedding_model,
                         e.embedding_provider = $embedding_provider,
@@ -238,6 +250,7 @@ class GraphStore:
                        revision_key=revision_key, key=evidence_key,
                        tenant_key=tenant_key, line_number=entry.line_number,
                        text=entry.text, anchor=entry.anchor, mapped=entry.mapped,
+                       context_json=json.dumps(entry.context or {}, ensure_ascii=False),
                        embedding=entry.embedding,
                        embedding_model=os.environ.get('NOESIS_EMBEDDING_MODEL', 'embeddinggemma'),
                        embedding_provider=os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'ollama'),
@@ -314,6 +327,27 @@ class GraphStore:
         with _driver() as driver, driver.session() as session:
             return session.execute_write(write)
 
+    def delete_source(self, tenant, source_id):
+        """Tombstone every revision and withdraw claims and vectors for a source item."""
+        def delete(tx):
+            row = tx.run('''MATCH (r:SourceRevision {tenant_key: $tenant_key, source_id: $source_id})
+                OPTIONAL MATCH (r)-[:HAS_CLAIM]->(c:Claim) DETACH DELETE c
+                WITH DISTINCT r
+                OPTIONAL MATCH (r)-[:HAS_EVIDENCE]->(e:Evidence)
+                FOREACH (_ IN CASE WHEN e IS NULL THEN [] ELSE [1] END | SET e.active = false)
+                SET r.deleted = true, r.ingested = true RETURN count(r) AS deleted''',
+                         tenant_key=str(tenant.graph_id), source_id=source_id).single()
+            keys = [result['key'] for result in tx.run('''MATCH (st:Statement {tenant_key: $tenant_key})
+                WHERE NOT (st)<-[:ASSERTS]-(:Claim) RETURN st.key AS key''',
+                                                       tenant_key=str(tenant.graph_id))]
+            if keys:
+                tx.run('MATCH ()-[rel:RDF_RELATION]->() WHERE rel.statement_key IN $keys DELETE rel',
+                       keys=keys).consume()
+                tx.run('MATCH (st:Statement) WHERE st.key IN $keys DETACH DELETE st', keys=keys).consume()
+            return row['deleted']
+        with _driver() as driver, driver.session() as session:
+            return session.execute_write(delete)
+
     def claims_for_revision(self, tenant, source_id, revision):
         revision_key = key_for(str(tenant.graph_id), source_id, revision)
         query = f'''MATCH (r:SourceRevision {{key: $revision_key}})-[:HAS_CLAIM]->(c:Claim)
@@ -329,9 +363,11 @@ class GraphStore:
         with _driver() as driver, driver.session() as session:
             rows = session.run('''MATCH (r:SourceRevision {key: $key})-[:HAS_EVIDENCE]->(e:Evidence)
                 WHERE e.mapped = false
-                RETURN e.line_number AS line_number, e.text AS text, e.anchor AS anchor
+                RETURN e.line_number AS line_number, e.text AS text, e.anchor AS anchor,
+                       e.context_json AS context_json
                 ORDER BY e.line_number''', key=revision_key)
-            return [EvidenceView(row['line_number'], row['text'], row['anchor'], False)
+            return [EvidenceView(row['line_number'], row['text'], row['anchor'], False,
+                                 json.loads(row['context_json'] or '{}'))
                     for row in rows]
 
     def graph_search(self, tenant, predicate):
@@ -357,6 +393,7 @@ class GraphStore:
                 AND node.embedding_dimensions = $embedding_dimensions
             RETURN node.line_number AS line_number, node.text AS text,
                    node.anchor AS anchor, node.mapped AS mapped,
+                   node.context_json AS context_json,
                    similarity AS similarity
             ORDER BY similarity DESC LIMIT $limit'''
         with _driver() as driver, driver.session() as session:
@@ -366,7 +403,8 @@ class GraphStore:
                                embedding_provider=os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'ollama'),
                                embedding_dimensions=VECTOR_DIMENSION)
             return [(row['similarity'], EvidenceView(row['line_number'], row['text'],
-                                                     row['anchor'], row['mapped']))
+                                                     row['anchor'], row['mapped'],
+                                                     json.loads(row['context_json'] or '{}')))
                     for row in rows]
 
     def count(self, tenant, label):

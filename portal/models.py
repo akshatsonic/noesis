@@ -39,10 +39,33 @@ class SourceRevision(models.Model):
     title = models.CharField(max_length=255)
     content = models.TextField()
     canonical_url = models.URLField(max_length=1000)
+    connector_key = models.CharField(max_length=120, default='legacy')
+    source_key = models.CharField(max_length=255, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    attachments = models.JSONField(default=list, blank=True)
+    parent_source_id = models.CharField(max_length=255, blank=True)
+    deleted = models.BooleanField(default=False)
     ontology_version = models.ForeignKey('OntologyVersion', null=True, blank=True, on_delete=models.PROTECT)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['tenant', 'source_id', 'revision'], name='unique_source_revision')]
+
+
+class ConnectorInstallation(models.Model):
+    """Tenant-owned connector configuration and source-specific sync checkpoint."""
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
+    connector_key = models.CharField(max_length=120)
+    source_key = models.CharField(max_length=255)
+    config = models.JSONField(default=dict, blank=True)
+    cursor = models.JSONField(null=True, blank=True)
+    last_error = models.TextField(blank=True)
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=['tenant', 'connector_key', 'source_key'], name='unique_tenant_connector_source',
+        )]
 
 
 class OntologyVersion(models.Model):

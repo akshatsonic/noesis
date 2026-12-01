@@ -15,6 +15,9 @@
 <section class="panel"><h2>Example source</h2><p>Index one structured product note using the active ontology.</p>
   <form method="post" action="{% url 'index_example' tenant.slug %}">{% csrf_token %}<button>Index example item</button></form>
 </section>
+<section class="panel"><h2>Connectors</h2><p>Discover and sync tenant-configured source connectors.</p>
+  <p><a href="{% url 'connector_setup' tenant.slug %}">Set up a connector →</a></p>
+</section>
 <section><h2>Processing destinations</h2><p>Source content can be sent only to the destination approved for this tenant and processing type. Changing a configured URL requires a new approval.</p>
   <div class="grid">{% for destination in destinations %}<article class="panel destination">
     <p class="eyebrow">{{ destination.kind }}</p><h3>{{ destination.label }}</h3><code>{{ destination.url }}</code>

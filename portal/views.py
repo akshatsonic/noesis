@@ -11,10 +11,12 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from .forms import OntologyForm, SignupForm, TenantForm
-from .models import DestinationApproval, Membership, OntologyVersion, SourceRevision, Tenant
+from .models import ConnectorInstallation, DestinationApproval, Membership, OntologyVersion, SourceRevision, Tenant
 from .ontology import OntologyError, TEMPLATE, describe, parse_ontology
 from .ingestion import EXAMPLE_CONTENT, example_item, ingest
 from .graph import GraphStore
+from .connectors import ConnectorError, install_source, registry, sync_source
+import json
 
 
 def index(request):
@@ -87,8 +89,9 @@ def tenant_home(request, slug):
     return render(request, 'portal/home.html', {
         'tenant': tenant, 'destinations': destinations,
         'approved_count': sum(item['approved'] for item in destinations),
-        'content_count': SourceRevision.objects.filter(tenant=tenant).count(),
+        'content_count': SourceRevision.objects.filter(tenant=tenant, deleted=False).count(),
         'ontology': OntologyVersion.objects.filter(tenant=tenant, active=True).first(),
+        'connector_installations': ConnectorInstallation.objects.filter(tenant=tenant),
     })
 
 
@@ -129,14 +132,14 @@ def rotate_join_code(request, slug):
 @login_required
 def source_list(request, slug):
     tenant = member_tenant(request, slug)
-    items = SourceRevision.objects.filter(tenant=tenant).order_by('title')
+    items = SourceRevision.objects.filter(tenant=tenant, deleted=False).order_by('title')
     return render(request, 'portal/content.html', {'tenant': tenant, 'items': items})
 
 
 @login_required
 def source_revision(request, slug, item_id):
     tenant = member_tenant(request, slug)
-    item = get_object_or_404(SourceRevision, tenant=tenant, pk=item_id)
+    item = get_object_or_404(SourceRevision, tenant=tenant, pk=item_id, deleted=False)
     return render(request, 'portal/item.html', {
         'tenant': tenant, 'item': item,
         'claims': GraphStore().claims_for_revision(tenant, item.source_id, item.revision),
@@ -208,6 +211,54 @@ def index_example(request, slug):
     canonical_url = request.build_absolute_uri(reverse('example_source', args=[slug]))
     item = ingest(tenant, active, example_item(canonical_url))
     return redirect('source_revision', slug=slug, item_id=item.pk)
+
+
+@login_required
+def connectors(request, slug):
+    tenant = member_tenant(request, slug)
+    available = registry.all()
+    installations = ConnectorInstallation.objects.filter(tenant=tenant).order_by('connector_key', 'source_key')
+    context = {'tenant': tenant, 'connectors': available, 'installations': installations,
+               'config_json': '{\n  "catalog": "product-releases"\n}'}
+    if request.method == 'POST':
+        connector_key = request.POST.get('connector_key', '').strip()
+        config_text = request.POST.get('config_json', '{}')
+        source_key = request.POST.get('source_key', '').strip()
+        try:
+            config = json.loads(config_text)
+            if not isinstance(config, dict):
+                raise ConnectorError('Connector configuration must be a JSON object.')
+            connector = registry.get(connector_key)
+            discovered = connector.discover_sources(config)
+            if not source_key:
+                context.update({'selected_connector': connector_key, 'config_json': config_text,
+                                'discovered': discovered})
+                return render(request, 'portal/connector_setup.html', context)
+            if not any(source.key == source_key for source in discovered):
+                raise ConnectorError(f'Source {source_key!r} is not present in discovery results.')
+            installation = install_source(tenant, connector_key, config, source_key)
+            sync_source(installation)
+            return redirect('connector_setup', slug=slug)
+        except (json.JSONDecodeError, ConnectorError) as exc:
+            context.update({'error': str(exc), 'selected_connector': connector_key,
+                            'config_json': config_text, 'selected_source_key': source_key})
+        except Exception as exc:
+            context.update({'error': f'Connector setup failed: {exc}. Check configuration and connector logs.',
+                            'selected_connector': connector_key, 'config_json': config_text,
+                            'selected_source_key': source_key})
+    return render(request, 'portal/connector_setup.html', context)
+
+
+@login_required
+@require_POST
+def connector_sync(request, slug, installation_id):
+    tenant = member_tenant(request, slug)
+    installation = get_object_or_404(ConnectorInstallation, tenant=tenant, pk=installation_id)
+    try:
+        sync_source(installation)
+    except ConnectorError:
+        pass  # The tenant-scoped installation stores the actionable error for display.
+    return redirect('connector_setup', slug=slug)
 
 
 @login_required

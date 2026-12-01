@@ -20,4 +20,6 @@ urlpatterns = [
     path('t/<slug:slug>/ontology/', views.ontology, name='ontology'),
     path('t/<slug:slug>/example/index/', views.index_example, name='index_example'),
     path('t/<slug:slug>/example/source/', views.example_source, name='example_source'),
+    path('t/<slug:slug>/connectors/', views.connectors, name='connector_setup'),
+    path('t/<slug:slug>/connectors/<int:installation_id>/sync/', views.connector_sync, name='connector_sync'),
 ]

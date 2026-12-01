@@ -10,14 +10,14 @@ from rdflib import BNode, Literal, URIRef
 from rdflib.namespace import XSD
 
 from portal.ingestion import SourceItem, example_item, graph_search, ingest, vector_search
-from portal.graph import EvidenceRecord, GraphStore, RDFStatement
+from portal.graph import EvidenceRecord, GraphStore, RDFStatement, VECTOR_DIMENSION
 from portal.models import DestinationApproval, Membership, OntologyVersion, Tenant
 from portal.ontology import EX, TEMPLATE
 from portal.processing import ProcessingNotApproved, send_source_content
 
 
 def test_embedding(text, tenant):
-    coordinates = [0.0] * 3072
+    coordinates = [0.0] * VECTOR_DIMENSION
     coordinates[0 if 'search' in text.lower() else 1] = 1.0
     return coordinates
 
@@ -41,6 +41,7 @@ class TracerTests(TestCase):
         with self.settings(NOESIS_PROCESSING_DESTINATIONS={
             'embedding': ('OpenAI embeddings', 'https://api.openai.com/v1/embeddings'),
         }), patch.dict(os.environ, {
+            'NOESIS_EMBEDDING_PROVIDER': 'openai',
             'NOESIS_EMBEDDING_API_KEY': 'test-key',
             'NOESIS_EMBEDDING_DIMENSIONS': '3072',
         }, clear=False):
@@ -63,7 +64,11 @@ class TracerTests(TestCase):
             def read(self):
                 return json.dumps({'data': [{'embedding': [0.0] * 3072}]}).encode()
 
-        with patch.dict(os.environ, {'NOESIS_EMBEDDING_API_KEY': 'test-key'}, clear=False):
+        with self.settings(NOESIS_PROCESSING_DESTINATIONS={
+            'embedding': ('OpenAI embeddings', url),
+        }), patch.dict(os.environ, {'NOESIS_EMBEDDING_PROVIDER': 'openai',
+                                    'NOESIS_EMBEDDING_API_KEY': 'test-key',
+                                    'NOESIS_EMBEDDING_DIMENSIONS': '3072'}, clear=False):
             with patch('portal.ingestion.urllib.request.urlopen', return_value=Response()) as urlopen:
                 vector = embed('example source', self.tenant)
         self.assertEqual(len(vector), 3072)
@@ -207,7 +212,7 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
         self.assertEqual(GraphStore().count(self.tenant, 'Claim'), 3)
         self.assertEqual(GraphStore().count(self.tenant, 'Evidence'), 4)
         self.assertEqual(GraphStore().count(self.tenant, 'Statement'), 3)
-        self.assertEqual(GraphStore().vector_index_info()['dimension'], 3072)
+        self.assertEqual(GraphStore().vector_index_info()['dimension'], VECTOR_DIMENSION)
         with GraphDatabase.driver(os.environ['NOESIS_MEMGRAPH_URI'], auth=None) as driver:
             with driver.session() as session:
                 iris = {row['iri'] for row in session.run('''
@@ -275,7 +280,7 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
                               f'https://example.com/{source_id}')
             GraphStore().write_revision(self.tenant, ontology, item, [], [
                 EvidenceRecord(1, item.content, f'{item.canonical_url}#L1', True,
-                               [0.0] * 3071 + [1.0], statement),
+                               [0.0] * (VECTOR_DIMENSION - 1) + [1.0], statement),
             ])
         claims = graph_search(self.tenant, str(EX.dependsOn))
         self.assertEqual(GraphStore().count(self.tenant, 'Statement'), 1)
@@ -294,7 +299,7 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
             statement = RDFStatement.from_terms(subject, predicate, literal)
             GraphStore().write_revision(self.tenant, ontology, item, [], [
                 EvidenceRecord(1, 'title: value', 'https://example.com/item#L1', True,
-                               [0.0] * 3071 + [1.0], statement),
+                               [0.0] * (VECTOR_DIMENSION - 1) + [1.0], statement),
             ])
             restored = GraphStore().claims_for_revision(self.tenant, item.source_id, '1')[0].statement
             self.assertEqual(restored.to_terms(), (subject, predicate, literal))
@@ -307,7 +312,7 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
                           'https://example.com/blank')
         GraphStore().write_revision(self.tenant, ontology, item, [], [
             EvidenceRecord(1, item.content, 'https://example.com/blank#L1', True,
-                           [0.0] * 3071 + [1.0], RDFStatement.from_terms(*terms)),
+                           [0.0] * (VECTOR_DIMENSION - 1) + [1.0], RDFStatement.from_terms(*terms)),
         ])
         restored = GraphStore().claims_for_revision(self.tenant, item.source_id, '1')[0].statement
         self.assertEqual(restored.to_terms(), terms)
@@ -315,7 +320,7 @@ ex:Release a owl:Class ; rdfs:label "Release" ; rdfs:comment "A shipped version.
                              'https://example.com/blank-2')
         GraphStore().write_revision(self.tenant, ontology, another, [], [
             EvidenceRecord(1, another.content, 'https://example.com/blank-2#L1', True,
-                           [0.0] * 3071 + [1.0], RDFStatement.from_terms(*terms)),
+                           [0.0] * (VECTOR_DIMENSION - 1) + [1.0], RDFStatement.from_terms(*terms)),
         ])
         self.assertEqual(GraphStore().count(self.tenant, 'Statement'), 2)
         other_statement = GraphStore().claims_for_revision(
