@@ -73,6 +73,9 @@ class SourceItem:
         _validate_identity(self.source_id, self.title, self.canonical_url, 'source item')
         if not str(self.revision).strip():
             raise ConnectorError(f'Source item {self.source_id!r} needs a stable revision token.')
+        chunk_keys = [chunk.key for chunk in self.chunks]
+        if len(chunk_keys) != len(set(chunk_keys)):
+            raise ConnectorError(f'Source item {self.source_id!r} contains duplicate chunk keys.')
 
 
 def _validate_url(value, label):
@@ -93,7 +96,9 @@ class SourceChange:
     deleted_source_id: str = ''
 
     def __post_init__(self):
-        if (self.item is None) == (not self.deleted_source_id):
+        has_item = self.item is not None
+        has_deletion = bool(self.deleted_source_id)
+        if has_item == has_deletion:
             raise ValueError('A source change must contain exactly one item or deletion ID.')
 
 

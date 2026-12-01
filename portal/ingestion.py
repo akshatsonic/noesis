@@ -162,7 +162,8 @@ def ingest(tenant, ontology_version, item, *, connector_key='legacy', source_key
                                            embed(line, tenant), statement,
                                            context={**dict(chunk.context),
                                                     **({'thread_context': dict(item.thread_context)}
-                                                       if item.thread_context else {})}))
+                                                       if item.thread_context else {})},
+                                           chunk_key=chunk.key))
     terms = [(str(term), str(owl_type)) for owl_type in (OWL.Class, OWL.ObjectProperty,
              OWL.DatatypeProperty) for term in graph.subjects(RDF.type, owl_type)]
     GraphStore().write_revision(tenant, ontology_version, item, terms, evidence)

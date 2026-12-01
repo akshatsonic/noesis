@@ -64,6 +64,7 @@ class ConnectorConformanceTests(TestCase):
                          'release-bulletin/product-releases/2026.1')
         self.assertEqual(claim.evidence.context['section'], 'dependencies')
         self.assertEqual(claim.evidence.context['thread_context']['release_catalog'], 'product-releases')
+        self.assertEqual(claim.evidence.chunk_key, 'dependencies')
         self.assertEqual(claim.source_revision.canonical_url,
                          'https://bulletins.example/catalogs/product-releases/2026.1')
         with patch('portal.ingestion.embed', side_effect=fixture_embedding):
@@ -157,3 +158,24 @@ class ConnectorConformanceTests(TestCase):
         self.assertIn('malformed page token', installation.last_error)
         self.assertEqual(SourceRevision.objects.get(tenant=self.tenant, deleted=False).content, old_content)
         self.assertEqual(GraphStore().count(self.tenant, 'Claim'), 3)
+
+    def test_reconciliation_handles_qualified_source_ids_with_reserved_characters(self):
+        config = {'catalog': 'releases/2026', 'entries': [{
+            'id': 'v1/notes', 'revision': '1', 'title': 'Release notes',
+            'url': 'https://bulletins.example/releases/2026/v1/notes',
+            'sections': [{'id': 'dependencies', 'text': 'dependsOn: Search'}],
+        }]}
+        with patch('portal.ingestion.embed', side_effect=fixture_embedding):
+            installation = install_source(self.tenant, 'release-bulletin', config, 'releases/2026')
+            sync_source(installation)
+            indexed = SourceRevision.objects.get(tenant=self.tenant, deleted=False)
+            self.assertEqual(indexed.source_id,
+                             'release-bulletin/releases%2F2026/v1%2Fnotes')
+            install_source(self.tenant, 'release-bulletin', {
+                'catalog': 'releases/2026', 'entries': [],
+            }, 'releases/2026')
+            installation.refresh_from_db()
+            sync_source(installation)
+        indexed.refresh_from_db()
+        self.assertTrue(indexed.deleted)
+        self.assertEqual(GraphStore().graph_search(self.tenant, str(EX.dependsOn)), [])

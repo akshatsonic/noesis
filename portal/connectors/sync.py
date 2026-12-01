@@ -1,6 +1,7 @@
 """Tenant-scoped connector installation and cursor-safe synchronization."""
 
 from dataclasses import replace
+from urllib.parse import quote, unquote
 
 from django.utils import timezone
 from urllib.parse import quote
@@ -56,7 +57,6 @@ def sync_source(installation):
                 'check source permissions and connector configuration.'
             )
         batch = connector.fetch_changes(source, installation.cursor, installation.config)
-        touched = set()
         for change in batch.changes:
             if change.item is not None:
                 item = replace(
@@ -76,14 +76,12 @@ def sync_source(installation):
                 SourceRevision.objects.filter(
                     tenant=installation.tenant, source_id=item.source_id,
                 ).update(deleted=False)
-                touched.add(change.item.source_id)
             else:
                 source_id = _qualified_id(connector.key, source.key, change.deleted_source_id)
                 GraphStore().delete_source(installation.tenant, source_id)
                 SourceRevision.objects.filter(
                     tenant=installation.tenant, source_id=source_id,
                 ).update(deleted=True)
-                touched.add(change.deleted_source_id)
         reconciliation = batch.reconciliation
         if reconciliation and reconciliation.complete:
             live_ids = set(reconciliation.present_source_ids)
@@ -91,9 +89,9 @@ def sync_source(installation):
                 tenant=installation.tenant, connector_key=connector.key,
                 source_key=source.key, deleted=False,
             ).values_list('source_id', flat=True))
-            prefix = f'{connector.key}/{source.key}/'
+            prefix = f'{quote(connector.key, safe="")}/{quote(source.key, safe="")}/'
             for source_id in prior_ids:
-                stable_id = source_id[len(prefix):] if source_id.startswith(prefix) else source_id
+                stable_id = unquote(source_id[len(prefix):]) if source_id.startswith(prefix) else source_id
                 if stable_id not in live_ids:
                     GraphStore().delete_source(installation.tenant, source_id)
                     SourceRevision.objects.filter(

@@ -96,6 +96,7 @@ class EvidenceRecord:
     embedding: list[float]
     statement: RDFStatement | None = None
     context: dict = None
+    chunk_key: str = ''
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,7 @@ class EvidenceView:
     anchor: str
     mapped: bool
     context: dict = None
+    chunk_key: str = ''
 
 
 @dataclass(frozen=True)
@@ -142,7 +144,7 @@ def _claim_from_row(row):
     return ClaimView(
         _statement_from_row(row),
         EvidenceView(row['line_number'], row['text'], row['anchor'], True,
-                     json.loads(row['context_json'] or '{}')),
+                     json.loads(row['context_json'] or '{}'), row['chunk_key'] or ''),
         OntologyView(row['ontology_number']),
         SourceView(row['source_id'], row['revision'], row['canonical_url']),
         row['status'],
@@ -155,7 +157,7 @@ st.blank_node_scope AS blank_node_scope,
 st.object_value AS object, st.object_is_literal AS object_is_literal,
 st.datatype_iri AS datatype_iri, st.language AS language,
 e.line_number AS line_number, e.text AS text, e.anchor AS anchor,
-e.context_json AS context_json,
+e.context_json AS context_json, e.chunk_key AS chunk_key,
 o.number AS ontology_number, r.source_id AS source_id,
 r.revision AS revision, r.canonical_url AS canonical_url, c.status AS status'''
 
@@ -241,7 +243,7 @@ class GraphStore:
                     MERGE (e:Evidence {key: $key})
                     SET e.tenant_key = $tenant_key, e.line_number = $line_number,
                         e.text = $text, e.anchor = $anchor, e.mapped = $mapped,
-                        e.context_json = $context_json,
+                        e.context_json = $context_json, e.chunk_key = $chunk_key,
                         e.embedding = $embedding, e.active = true,
                         e.embedding_model = $embedding_model,
                         e.embedding_provider = $embedding_provider,
@@ -251,6 +253,7 @@ class GraphStore:
                        tenant_key=tenant_key, line_number=entry.line_number,
                        text=entry.text, anchor=entry.anchor, mapped=entry.mapped,
                        context_json=json.dumps(entry.context or {}, ensure_ascii=False),
+                       chunk_key=entry.chunk_key,
                        embedding=entry.embedding,
                        embedding_model=os.environ.get('NOESIS_EMBEDDING_MODEL', 'embeddinggemma'),
                        embedding_provider=os.environ.get('NOESIS_EMBEDDING_PROVIDER', 'ollama'),
@@ -364,10 +367,10 @@ class GraphStore:
             rows = session.run('''MATCH (r:SourceRevision {key: $key})-[:HAS_EVIDENCE]->(e:Evidence)
                 WHERE e.mapped = false
                 RETURN e.line_number AS line_number, e.text AS text, e.anchor AS anchor,
-                       e.context_json AS context_json
+                       e.context_json AS context_json, e.chunk_key AS chunk_key
                 ORDER BY e.line_number''', key=revision_key)
             return [EvidenceView(row['line_number'], row['text'], row['anchor'], False,
-                                 json.loads(row['context_json'] or '{}'))
+                                 json.loads(row['context_json'] or '{}'), row['chunk_key'] or '')
                     for row in rows]
 
     def graph_search(self, tenant, predicate):
@@ -393,7 +396,7 @@ class GraphStore:
                 AND node.embedding_dimensions = $embedding_dimensions
             RETURN node.line_number AS line_number, node.text AS text,
                    node.anchor AS anchor, node.mapped AS mapped,
-                   node.context_json AS context_json,
+                   node.context_json AS context_json, node.chunk_key AS chunk_key,
                    similarity AS similarity
             ORDER BY similarity DESC LIMIT $limit'''
         with _driver() as driver, driver.session() as session:
@@ -404,7 +407,8 @@ class GraphStore:
                                embedding_dimensions=VECTOR_DIMENSION)
             return [(row['similarity'], EvidenceView(row['line_number'], row['text'],
                                                      row['anchor'], row['mapped'],
-                                                     json.loads(row['context_json'] or '{}')))
+                                                     json.loads(row['context_json'] or '{}'),
+                                                     row['chunk_key'] or ''))
                     for row in rows]
 
     def count(self, tenant, label):
