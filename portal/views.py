@@ -139,7 +139,25 @@ def rotate_join_code(request, slug):
 def source_list(request, slug):
     tenant = member_tenant(request, slug)
     items = SourceRevision.objects.filter(tenant=tenant, deleted=False).order_by('title')
-    return render(request, 'portal/content.html', {'tenant': tenant, 'items': items})
+    predicate = request.GET.get('predicate')
+    context = {'tenant': tenant, 'items': items}
+    if predicate:
+        context['property_name'] = request.GET.get('property') or predicate
+        try:
+            claims = GraphStore().graph_search(tenant, predicate)
+        except ServiceUnavailable:
+            context['graph_unavailable'] = True
+        else:
+            sources = {
+                (item.source_id, item.revision): item
+                for item in items.filter(source_id__in={claim.source_revision.source_id for claim in claims})
+            }
+            context['evidence'] = [
+                {'item': item, 'line': claim.evidence.line_number, 'text': claim.evidence.text}
+                for claim in claims
+                if (item := sources.get((claim.source_revision.source_id, claim.source_revision.revision)))
+            ]
+    return render(request, 'portal/content.html', context)
 
 
 @login_required

@@ -9,7 +9,7 @@
   <h2 id="concept-graph-heading">Concept graph</h2>
   <link rel="stylesheet" href="{% static 'portal/ontology-explorer.css' %}">
   {{ graph_data|json_script:"ontology-graph-data" }}
-  <div id="ontology-explorer"><p>Loading graph…</p><noscript>Enable JavaScript to explore the graph. All terms are listed below.</noscript></div>
+  <div id="ontology-explorer" data-content-url="{% url 'source_list' tenant.slug %}"><p>Loading graph…</p><noscript>Enable JavaScript to explore the graph. All terms are listed below.</noscript></div>
   <script defer src="{% static 'portal/ontology-explorer.js' %}"></script>
 </section>
 {% endif %}
