@@ -8,11 +8,11 @@ TEMPLATE = '''@prefix ex: <https://noesis.example/ontology#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 ex:Product a owl:Class ; rdfs:label "Product" ; rdfs:comment "A customer product." .
 ex:Component a owl:Class ; rdfs:label "Component" ; rdfs:comment "A product component." .
-ex:dependsOn a owl:ObjectProperty ; rdfs:label "dependsOn" ; rdfs:comment "A product depends on a component." .
+ex:dependsOn a owl:ObjectProperty ; rdfs:label "dependsOn" ; rdfs:comment "A product depends on a component." ; rdfs:domain ex:Product ; rdfs:range ex:Component .
 ex:name a owl:DatatypeProperty ; rdfs:label "name" ; rdfs:comment "The display name." .
 '''
 TYPES = {OWL.Class: 'Class', OWL.ObjectProperty: 'Object property', OWL.DatatypeProperty: 'Datatype property'}
-PREDICATES = {RDF.type, RDFS.label, RDFS.comment}
+PREDICATES = {RDF.type, RDFS.label, RDFS.comment, RDFS.domain, RDFS.range}
 
 
 class OntologyError(ValueError):
@@ -29,6 +29,7 @@ def parse_ontology(data, format='turtle'):
         raise OntologyError(f'Invalid ontology syntax: {exc}') from exc
     diagnostics = []
     declared = {subject for owl_type in TYPES for subject in graph.subjects(RDF.type, owl_type)}
+    classes = set(graph.subjects(RDF.type, OWL.Class))
     for subject, predicate, obj in graph:
         if predicate == OWL.imports:
             diagnostics.append(f'Invalid import {obj}: external imports are not loaded; include its declarations in the upload.')
@@ -43,6 +44,11 @@ def parse_ontology(data, format='turtle'):
                 diagnostics.append(f'Annotation on undeclared class or property: {subject}.')
             if not isinstance(obj, Literal):
                 diagnostics.append(f'Annotation must have a literal value: {subject}.')
+        if predicate in (RDFS.domain, RDFS.range):
+            if subject not in set(graph.subjects(RDF.type, OWL.ObjectProperty)):
+                diagnostics.append(f'Domain and range are only supported for object properties: {subject}.')
+            if obj not in classes:
+                diagnostics.append(f'Object property endpoint must be a declared class: {obj}.')
     if diagnostics:
         raise OntologyError('\n'.join(sorted(set(diagnostics))))
     return graph
@@ -56,3 +62,29 @@ def describe(graph):
         for owl_type, kind in TYPES.items()
         for subject in sorted(graph.subjects(RDF.type, owl_type), key=str)
     ]
+
+
+def describe_graph(graph):
+    """Return explicit ontology graph nodes and object-property edges."""
+    terms = {term['uri']: term for term in describe(graph)}
+    nodes = []
+    for uri, term in terms.items():
+        if term['kind'] == 'Class':
+            nodes.append({**term, 'node_type': 'class'})
+    edges = []
+    for prop in sorted(graph.subjects(RDF.type, OWL.ObjectProperty), key=str):
+        domains = sorted(str(value) for value in graph.objects(prop, RDFS.domain))
+        ranges = sorted(str(value) for value in graph.objects(prop, RDFS.range))
+        term = terms[str(prop)]
+        for domain in domains:
+            for range_ in ranges:
+                edges.append({
+                    'source': domain, 'target': range_, 'uri': str(prop),
+                    'label': term['label'] or str(prop).rsplit('#', 1)[-1],
+                    'comment': term['comment'],
+                })
+        if not domains or not ranges:
+            nodes.append({**term, 'node_type': 'unbound-property',
+                          'missing': 'domain and range' if not domains and not ranges
+                          else 'domain' if not domains else 'range'})
+    return nodes, edges

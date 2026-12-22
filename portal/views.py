@@ -12,7 +12,7 @@ from django.views.decorators.http import require_POST
 
 from .forms import OntologyForm, SignupForm, TenantForm
 from .models import ConnectorInstallation, DestinationApproval, Membership, OntologyVersion, SourceRevision, Tenant
-from .ontology import OntologyError, TEMPLATE, describe, parse_ontology
+from .ontology import OntologyError, TEMPLATE, describe, describe_graph, parse_ontology
 from .ingestion import EXAMPLE_CONTENT, example_item, ingest
 from .graph import GraphStore
 from .connectors.api import ConnectorError, registry
@@ -202,8 +202,10 @@ def ontology(request, slug):
                                                rdf_text=graph.serialize(format='turtle'), active=True)
             return redirect('ontology', slug=slug)
     terms = describe(parse_ontology(active.rdf_text)) if active else []
+    graph_nodes, graph_edges = describe_graph(parse_ontology(active.rdf_text)) if active else ([], [])
     return render(request, 'portal/ontology.html', {'tenant': tenant, 'active': active,
-                                                      'terms': terms, 'form': form})
+                                                      'terms': terms, 'form': form,
+                                                      'graph_nodes': graph_nodes, 'graph_edges': graph_edges})
 
 
 @login_required
