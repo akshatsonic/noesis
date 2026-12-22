@@ -1,46 +1,78 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  Background, Controls, MarkerType, MiniMap, Position, ReactFlow,
-  useNodesState,
+  Background, BaseEdge, Controls, MarkerType, MiniMap, ReactFlow,
+  useInternalNode, useNodesState,
 } from '@xyflow/react';
-import dagre from '@dagrejs/dagre';
+import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force';
 import '@xyflow/react/dist/style.css';
 import './ontology.css';
 
 const nodeId = (term) => term.id || term.uri;
-const nodeWidth = 172;
-const nodeHeight = 60;
+const diameter = 106;
+const radius = diameter / 2;
 const name = (term) => term.label || term.uri.split(/[#/]/).filter(Boolean).at(-1) || term.uri;
 
 function layout(terms, relationships) {
-  const graph = new dagre.graphlib.Graph().setGraph({
-    rankdir: 'LR', nodesep: 44, ranksep: 120, marginx: 16, marginy: 16,
-  }).setDefaultEdgeLabel(() => ({}));
-  const connected = new Set(relationships.flatMap(({ source, target }) => [source, target]));
-  connected.forEach((id) => graph.setNode(id, { width: nodeWidth, height: nodeHeight }));
-  relationships.forEach(({ source, target }) => graph.setEdge(source, target));
-  if (connected.size) dagre.layout(graph);
-  const columns = Math.min(5, Math.ceil(Math.sqrt(terms.length)));
-  let isolatedCount = 0;
-  return terms.map((term) => {
-    const point = graph.node(nodeId(term));
-    const index = point ? 0 : isolatedCount++;
-    return {
-      id: nodeId(term),
-      data: { label: name(term) },
-      draggable: false,
-      className: term.missing ? 'ontology-unbound' : 'ontology-class',
-      ariaLabel: `${name(term)}, ${term.kind}`,
-      style: { width: nodeWidth, height: nodeHeight },
-      sourcePosition: Position.Right,
-      targetPosition: Position.Left,
-      position: point
-        ? { x: point.x - nodeWidth / 2, y: point.y - nodeHeight / 2 }
-        : { x: (index % columns) * 202, y: (graph.graph().height || 0) + Math.floor(index / columns) * 86 + 24 },
-    };
-  });
+  const positions = terms.map((term) => ({ id: nodeId(term) }));
+  const links = [...new Map(relationships
+    .filter(({ source, target }) => source !== target)
+    .map(({ source, target }) => [
+      JSON.stringify([source, target].sort()), { source, target },
+    ])).values()];
+
+  forceSimulation(positions)
+    .force('link', forceLink(links).id(({ id }) => id).distance(225))
+    .force('charge', forceManyBody().strength(-420))
+    .force('collision', forceCollide(radius + 32).iterations(3))
+    .force('centerX', forceX().strength(0.05))
+    .force('centerY', forceY().strength(0.05))
+    .stop()
+    .tick(300);
+
+  return terms.map((term, index) => ({
+    id: nodeId(term),
+    data: { label: <span className="ontology-node-label" title={name(term)}>{name(term)}</span> },
+    draggable: true,
+    className: term.missing ? 'ontology-unbound' : 'ontology-class',
+    ariaLabel: `${name(term)}, ${term.kind}`,
+    style: { width: diameter, height: diameter },
+    position: { x: positions[index].x - radius, y: positions[index].y - radius },
+  }));
 }
+
+function RelationshipEdge({ id, source, target, label, markerEnd, data }) {
+  const from = useInternalNode(source);
+  const to = useInternalNode(target);
+  if (!from || !to) return null;
+  const x = from.internals.positionAbsolute.x + radius;
+  const y = from.internals.positionAbsolute.y + radius;
+  const tx = to.internals.positionAbsolute.x + radius;
+  const ty = to.internals.positionAbsolute.y + radius;
+
+  if (source === target) {
+    const offset = radius * 0.7;
+    return <BaseEdge id={id} markerEnd={markerEnd} label={label} labelX={x}
+      labelY={y - radius - 39 - data.loopOffset}
+      path={`M ${x + offset} ${y - offset} C ${x + radius} ${y - radius - 58 - data.loopOffset}, ${x - radius} ${y - radius - 58 - data.loopOffset}, ${x - offset} ${y - offset}`} />;
+  }
+
+  const distance = Math.hypot(tx - x, ty - y) || 1;
+  const dx = (tx - x) / distance;
+  const dy = (ty - y) / distance;
+  const startX = x + dx * radius;
+  const startY = y + dy * radius;
+  const endX = tx - dx * (radius + 3);
+  const endY = ty - dy * (radius + 3);
+  const bend = data.bend;
+  const midX = (startX + endX) / 2;
+  const midY = (startY + endY) / 2;
+  return <BaseEdge id={id} markerEnd={markerEnd} label={label}
+    labelX={midX - dy * bend / 2} labelY={midY + dx * bend / 2}
+    path={`M ${startX} ${startY} Q ${midX - dy * bend} ${midY + dx * bend} ${endX} ${endY}`} />;
+}
+
+const edgeTypes = { relationship: RelationshipEdge };
 
 function Canvas({ terms, relationships, selectedId, onOpen }) {
   const [initialNodes] = useState(() => layout(terms, relationships).map((node) => ({
@@ -53,13 +85,23 @@ function Canvas({ terms, relationships, selectedId, onOpen }) {
       const { source, target } = relationship;
       const id = JSON.stringify([source, target]);
       if (!groups.has(id)) {
-        groups.set(id, { id, source, target, labels: [], type: 'smoothstep', markerEnd: { type: MarkerType.ArrowClosed } });
+        groups.set(id, { id, source, target, labels: [], type: 'relationship', markerEnd: { type: MarkerType.ArrowClosed, color: '#476e79' } });
       }
-      groups.get(id).labels.push(name(relationship));
+      groups.get(id).labels.push(relationship);
     }
-    return Array.from(groups.values(), ({ labels, ...edge }) => ({
-      ...edge, label: labels.length > 1 ? `${labels.length} relationships` : labels[0],
-    }));
+    return Array.from(groups.values()).flatMap(({ id, labels, ...edge }) => {
+      const reverse = edge.source !== edge.target
+        && groups.has(JSON.stringify([edge.target, edge.source]));
+      return labels.map((relationship, index) => ({
+        ...edge,
+        id: JSON.stringify([id, relationship.uri]),
+        label: name(relationship),
+        data: {
+          bend: 36 * (reverse ? index + 1 : index - (labels.length - 1) / 2),
+          loopOffset: 24 * index,
+        },
+      }));
+    });
   }, [relationships]);
   return (
     <div className="ontology-flow" aria-label="Interactive ontology graph" onKeyDownCapture={(event) => {
@@ -70,7 +112,7 @@ function Canvas({ terms, relationships, selectedId, onOpen }) {
         onOpen(node.dataset.id);
       }
     }}>
-      <ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange}
+      <ReactFlow nodes={nodes} edges={edges} edgeTypes={edgeTypes} colorMode="light" onNodesChange={onNodesChange}
         onNodeClick={(_, node) => onOpen(node.id)}
         nodesConnectable={false} edgesFocusable={false} edgesReconnectable={false} deleteKeyCode={null}
         fitView fitViewOptions={{ padding: 0.16, maxZoom: 1 }} minZoom={0.05} maxZoom={2}

@@ -18,18 +18,27 @@
   border-radius: 10px;
 }
 
+.ontology-flow .react-flow {
+  color-scheme: light;
+  --xy-background-color: #f6fafb;
+}
+
 .ontology-flow .react-flow__node-default {
-  display: block;
-  padding: 17px 10px;
+  display: grid;
+  place-items: center;
+  padding: 12px;
   border: 2px solid #388086;
-  border-radius: 10px;
+  border-radius: 50%;
   color: #173b42;
   background: #fff;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 650;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.15;
+}
+
+.ontology-node-label {
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 .ontology-flow .ontology-unbound {
@@ -45,7 +54,18 @@
 }
 
 .ontology-flow .react-flow__handle { opacity: 0; pointer-events: none; }
-.ontology-flow .react-flow__controls-button:hover { color: #173b42; }
+.ontology-flow .react-flow__controls-button {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px;
+  border-radius: 0;
+  color: #173b42;
+  background: #fff;
+}
+
+.ontology-flow .react-flow__controls-button:hover { background: #e4f1f4; }
+.ontology-flow .react-flow__edge-text { font-size: 12px; }
+.ontology-flow .react-flow__edge-textbg { fill: #f6fafb; }
 
 .ontology-results {
   display: flex;
