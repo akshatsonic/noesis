@@ -1,0 +1,62 @@
+.ontology-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .75rem;
+  margin-bottom: .75rem;
+}
+
+.ontology-toolbar label { margin: 0; }
+.ontology-toolbar input { width: min(100%, 18rem); }
+.ontology-toolbar span { margin-inline-start: auto; color: #526874; }
+
+.ontology-flow {
+  height: clamp(350px, 58vh, 650px);
+  overflow: hidden;
+  background: #f6fafb;
+  border: 1px solid #d8e4e7;
+  border-radius: 10px;
+}
+
+.ontology-flow .react-flow__node-default {
+  display: block;
+  padding: 17px 10px;
+  border: 2px solid #388086;
+  border-radius: 10px;
+  color: #173b42;
+  background: #fff;
+  font-size: 16px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ontology-flow .ontology-unbound {
+  border-color: #99752c;
+  border-style: dashed;
+  background: #fff8e7;
+  color: #5d4413;
+}
+
+.ontology-flow .react-flow__node.selected {
+  outline: 3px solid #1d6e8e;
+  outline-offset: 3px;
+}
+
+.ontology-flow .react-flow__handle { opacity: 0; pointer-events: none; }
+.ontology-flow .react-flow__controls-button:hover { color: #173b42; }
+
+.ontology-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  max-height: 9rem;
+  overflow: auto;
+  padding: .25rem;
+  list-style: none;
+}
+
+.ontology-results button, .ontology-inspector button { padding: .3rem .55rem; }
+.ontology-inspector { overflow-wrap: anywhere; }
+.ontology-inspector li { margin: .35rem 0; }

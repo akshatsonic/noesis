@@ -38,6 +38,8 @@ If Memgraph reports a vector index dimension mismatch after switching models, re
 
 All administrators in a tenant can inspect its content; there are no per-administrator source ACLs. The example connector is deliberately one structured product note. It exercises the ingestion contracts without implementing GitHub, Slack, or Confluence.
 
+The ontology explorer ships with compiled assets served by Django. After editing its React source, run `npm ci --prefix frontend` and `npm run build --prefix frontend` to rebuild them.
+
 ## Verify
 
 ```sh

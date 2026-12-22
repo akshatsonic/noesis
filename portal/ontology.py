@@ -66,45 +66,24 @@ def describe(graph):
 
 def describe_graph(graph):
     """Return explicit ontology graph nodes and object-property edges."""
-    terms = {term['uri']: term for term in describe(graph)}
-    nodes = []
-    classes = []
-    for uri, term in terms.items():
-        if term['kind'] == 'Class':
-            classes.append({**term, 'node_type': 'class'})
-    import math
-    center_x, center_y, radius = 450, 260, 190
-    positions = {}
-    for index, node in enumerate(classes):
-        angle = -math.pi / 2 + (2 * math.pi * index / max(len(classes), 1))
-        node['x'] = round(center_x + radius * math.cos(angle))
-        node['y'] = round(center_y + radius * math.sin(angle))
-        positions[node['uri']] = (node['x'], node['y'])
-        nodes.append(node)
+    terms = describe(graph)
+    nodes = [{**term, 'node_type': 'class'} for term in terms if term['kind'] == 'Class']
+    properties = {term['uri']: term for term in terms if term['kind'] == 'Object property'}
     edges = []
     for prop in sorted(graph.subjects(RDF.type, OWL.ObjectProperty), key=str):
         domains = sorted(str(value) for value in graph.objects(prop, RDFS.domain))
         ranges = sorted(str(value) for value in graph.objects(prop, RDFS.range))
-        term = terms[str(prop)]
+        term = properties[str(prop)]
         for domain in domains:
             for range_ in ranges:
                 edges.append({
                     'source': domain, 'target': range_, 'uri': str(prop),
-                    'label': term['label'] or str(prop).rsplit('#', 1)[-1],
+                    'label': term['label'],
                     'comment': term['comment'],
-                    'source_x': positions[domain][0], 'source_y': positions[domain][1],
-                    'target_x': positions[range_][0], 'target_y': positions[range_][1],
-                    'label_x': (positions[domain][0] + positions[range_][0]) // 2,
-                    'label_y': (positions[domain][1] + positions[range_][1]) // 2 - 12,
                 })
         if not domains or not ranges:
-            nodes.append({**term, 'node_type': 'unbound-property',
+            nodes.append({**term, 'id': f'object-property:{prop}',
+                          'node_type': 'unbound-property',
                           'missing': 'domain and range' if not domains and not ranges
                           else 'domain' if not domains else 'range'})
-    unbound = [node for node in nodes if node['node_type'] == 'unbound-property']
-    property_radius = 105 if len(unbound) <= 8 else 155
-    for index, node in enumerate(unbound):
-        angle = -math.pi / 2 + (2 * math.pi * index / max(len(unbound), 1))
-        node['x'] = round(center_x + property_radius * math.cos(angle))
-        node['y'] = round(center_y + property_radius * math.sin(angle))
     return nodes, edges

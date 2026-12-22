@@ -9,6 +9,7 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
+from neo4j.exceptions import ServiceUnavailable
 
 from .forms import OntologyForm, SignupForm, TenantForm
 from .models import ConnectorInstallation, DestinationApproval, Membership, OntologyVersion, SourceRevision, Tenant
@@ -145,11 +146,17 @@ def source_list(request, slug):
 def source_revision(request, slug, item_id):
     tenant = member_tenant(request, slug)
     item = get_object_or_404(SourceRevision, tenant=tenant, pk=item_id, deleted=False)
-    return render(request, 'portal/item.html', {
-        'tenant': tenant, 'item': item,
-        'claims': GraphStore().claims_for_revision(tenant, item.source_id, item.revision),
-        'unmapped': GraphStore().unmapped_for_revision(tenant, item.source_id, item.revision),
-    })
+    context = {'tenant': tenant, 'item': item}
+    store = GraphStore()
+    try:
+        claims = store.claims_for_revision(tenant, item.source_id, item.revision)
+        unmapped = store.unmapped_for_revision(tenant, item.source_id, item.revision)
+    except ServiceUnavailable:
+        logger.warning('Memgraph is unavailable while loading source revision %s', item.pk)
+        context['graph_unavailable'] = True
+    else:
+        context.update(claims=claims, unmapped=unmapped)
+    return render(request, 'portal/item.html', context)
 
 
 @login_required
@@ -201,11 +208,12 @@ def ontology(request, slug):
                                                name=form.cleaned_data['name'], source=mode,
                                                rdf_text=graph.serialize(format='turtle'), active=True)
             return redirect('ontology', slug=slug)
-    terms = describe(parse_ontology(active.rdf_text)) if active else []
-    graph_nodes, graph_edges = describe_graph(parse_ontology(active.rdf_text)) if active else ([], [])
+    graph = parse_ontology(active.rdf_text) if active else None
+    terms = describe(graph) if graph is not None else []
+    graph_nodes, graph_edges = describe_graph(graph) if graph is not None else ([], [])
     return render(request, 'portal/ontology.html', {'tenant': tenant, 'active': active,
                                                       'terms': terms, 'form': form,
-                                                      'graph_nodes': graph_nodes, 'graph_edges': graph_edges})
+                                                      'graph_data': {'nodes': graph_nodes, 'edges': graph_edges}})
 
 
 @login_required

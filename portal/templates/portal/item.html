@@ -12,6 +12,9 @@
     · {{ attachment.media_type }} · {{ attachment.source_id }}</p>
   {% empty %}<p>No attachments.</p>{% endfor %}
 </section>
+{% if graph_unavailable %}
+<section class="panel" role="status"><p>Source claims and evidence are temporarily unavailable. Refresh when the graph database is back online.</p></section>
+{% else %}
 <section class="panel"><h2>Source claims and RDF relationships</h2>
   {% for claim in claims %}<article class="claim"><p><strong>{{ claim.statement.subject }}</strong> →
     <code>{{ claim.statement.predicate }}</code> → {{ claim.statement.object }}</p>
@@ -23,4 +26,5 @@
   {% for evidence in unmapped %}<p><a href="{{ evidence.anchor }}">Line {{ evidence.line_number }}</a>: {{ evidence.text }}</p>
   {% empty %}<p>No unmapped lines.</p>{% endfor %}
 </section>
+{% endif %}
 {% endblock %}
