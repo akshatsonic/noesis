@@ -94,7 +94,7 @@
 
 .ontology-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(235px, 29%);
+  grid-template-columns: minmax(0, 1fr) clamp(235px, 23vw, 350px);
   gap: .85rem;
   align-items: start;
 }
