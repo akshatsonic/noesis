@@ -92,12 +92,14 @@ def tenant_home(request, slug):
         {'kind': kind, 'label': label, 'url': url, 'approved': (kind, url) in approvals}
         for kind, (label, url) in settings.NOESIS_PROCESSING_DESTINATIONS.items()
     ]
+    sources = SourceRevision.objects.filter(tenant=tenant, deleted=False)
     return render(request, 'portal/home.html', {
         'tenant': tenant, 'destinations': destinations,
         'approved_count': sum(item['approved'] for item in destinations),
-        'content_count': SourceRevision.objects.filter(tenant=tenant, deleted=False).count(),
+        'content_count': sources.count(),
+        'recent_sources': sources.order_by('-pk')[:4],
         'ontology': OntologyVersion.objects.filter(tenant=tenant, active=True).first(),
-        'connector_installations': ConnectorInstallation.objects.filter(tenant=tenant),
+        'connector_count': ConnectorInstallation.objects.filter(tenant=tenant).count(),
     })
 
 

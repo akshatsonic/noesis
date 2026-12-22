@@ -5,17 +5,34 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Noesis{% endblock %} · Noesis</title>
+  <link rel="stylesheet" href="{% static 'portal/font.css' %}">
   <link rel="stylesheet" href="{% static 'portal/style.css' %}">
 </head>
-<body{% block body_attributes %}{% endblock %}>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <div class="portal-shell">
   <header class="site-header">
-    <a class="brand" href="{% url 'index' %}">Noesis <span>Admin</span></a>
+    <a class="brand" href="{% url 'index' %}">Noesis</a>
+    {% if tenant and user.is_authenticated %}<a class="workspace-name" href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a>{% endif %}
     {% if user.is_authenticated %}
       <nav><a href="{% url 'tenant_list' %}">Tenants</a><span>{{ user.username }}</span>
         <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="text-button">Sign out</button></form>
       </nav>
     {% endif %}
   </header>
-  <main>{% block content %}{% endblock %}</main>
+  <div class="portal-layout{% if tenant and user.is_authenticated %} has-rail{% endif %}">
+    {% if tenant and user.is_authenticated %}
+    {% with route=request.resolver_match.url_name %}
+    <nav class="workspace-nav" aria-label="Workspace">
+      <a href="{% url 'tenant_home' tenant.slug %}" {% if route == 'tenant_home' %}aria-current="page"{% endif %}>Overview</a>
+      <a href="{% url 'ontology' tenant.slug %}" {% if route == 'ontology' %}aria-current="page"{% endif %}>Ontology</a>
+      <a href="{% url 'source_list' tenant.slug %}" {% if route == 'source_list' or route == 'source_revision' %}aria-current="page"{% endif %}>Content</a>
+      <a href="{% url 'connector_setup' tenant.slug %}" {% if route == 'connector_setup' %}aria-current="page"{% endif %}>Connectors</a>
+    </nav>
+    {% endwith %}
+    {% endif %}
+    <main id="main-content">{% block content %}{% endblock %}</main>
+  </div>
+  </div>
 </body>
 </html>

@@ -1,7 +1,6 @@
 {% extends 'portal/base.html' %}
 {% load static %}
 {% block title %}Customer ontology{% endblock %}
-{% block body_attributes %} class="ontology-page"{% endblock %}
 {% block content %}
 <div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / Ontology</p>
   <h1>Customer ontology</h1>{% if active %}<p>Active revision {{ active.number }} · {{ active.name }} ({{ active.source }})</p>{% endif %}</div>

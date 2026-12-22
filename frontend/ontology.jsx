@@ -85,7 +85,7 @@ function Canvas({ terms, relationships, selectedId, onOpen }) {
       const { source, target } = relationship;
       const id = JSON.stringify([source, target]);
       if (!groups.has(id)) {
-        groups.set(id, { id, source, target, labels: [], type: 'relationship', markerEnd: { type: MarkerType.ArrowClosed, color: '#476e79' } });
+        groups.set(id, { id, source, target, labels: [], type: 'relationship', markerEnd: { type: MarkerType.ArrowClosed, color: '#8e5547' } });
       }
       groups.get(id).labels.push(relationship);
     }
