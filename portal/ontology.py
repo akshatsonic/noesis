@@ -101,4 +101,10 @@ def describe_graph(graph):
             nodes.append({**term, 'node_type': 'unbound-property',
                           'missing': 'domain and range' if not domains and not ranges
                           else 'domain' if not domains else 'range'})
+    unbound = [node for node in nodes if node['node_type'] == 'unbound-property']
+    property_radius = 105 if len(unbound) <= 8 else 155
+    for index, node in enumerate(unbound):
+        angle = -math.pi / 2 + (2 * math.pi * index / max(len(unbound), 1))
+        node['x'] = round(center_x + property_radius * math.cos(angle))
+        node['y'] = round(center_y + property_radius * math.sin(angle))
     return nodes, edges
