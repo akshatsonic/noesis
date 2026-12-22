@@ -2,9 +2,9 @@
 
 from dataclasses import replace
 from urllib.parse import quote, unquote
+import logging
 
 from django.utils import timezone
-from urllib.parse import quote
 
 from portal.graph import GraphStore
 from portal.ingestion import ingest
@@ -13,14 +13,22 @@ from portal.models import ConnectorInstallation, OntologyVersion, SourceRevision
 from .api import ConnectorError, ConnectorSyncError, registry
 
 
+logger = logging.getLogger(__name__)
+
+
+class SafeSyncError(ConnectorError):
+    """A platform-authored sync message that is safe to show to administrators."""
+
+
 def install_source(tenant, connector_key, config, source_key):
     connector = registry.get(connector_key)
     try:
         sources = connector.discover_sources(config)
-    except ConnectorError:
-        raise
     except Exception as exc:
-        raise ConnectorError(f'{connector.name} discovery failed: {exc}') from exc
+        logger.exception('Connector discovery failed for %s', connector_key)
+        raise ConnectorError(
+            'Source discovery failed. Check connector configuration and server logs.'
+        ) from exc
     source = next((candidate for candidate in sources if candidate.key == source_key), None)
     if source is None:
         choices = ', '.join(candidate.key for candidate in sources) or 'none'
@@ -42,21 +50,27 @@ def _qualified_id(connector_key, source_key, source_id):
 
 
 def sync_source(installation):
-    connector_name = installation.connector_key
     try:
         connector = registry.get(installation.connector_key)
-        connector_name = connector.name
         ontology = OntologyVersion.objects.filter(tenant=installation.tenant, active=True).first()
         if ontology is None:
-            raise ConnectorError('Choose an active tenant ontology before syncing this source.')
-        sources = connector.discover_sources(installation.config)
+            raise SafeSyncError('Choose an active tenant ontology before syncing this source.')
+        try:
+            sources = connector.discover_sources(installation.config)
+        except Exception as exc:
+            logger.exception('Connector discovery failed during sync for %s', installation.connector_key)
+            raise SafeSyncError('Source discovery failed. Check connector configuration and server logs.') from exc
         source = next((candidate for candidate in sources if candidate.key == installation.source_key), None)
         if source is None:
-            raise ConnectorError(
-                f'{connector.name} no longer discovers {installation.source_key!r}; '
+            raise SafeSyncError(
+                'The connector no longer discovers this source; '
                 'check source permissions and connector configuration.'
             )
-        batch = connector.fetch_changes(source, installation.cursor, installation.config)
+        try:
+            batch = connector.fetch_changes(source, installation.cursor, installation.config)
+        except Exception as exc:
+            logger.exception('Connector fetch failed for %s', installation.connector_key)
+            raise SafeSyncError('Fetching source changes failed. Check connector access and server logs.') from exc
         for change in batch.changes:
             if change.item is not None:
                 item = replace(
@@ -103,9 +117,14 @@ def sync_source(installation):
         installation.save(update_fields=['cursor', 'last_error', 'last_synced_at'])
         return batch
     except Exception as exc:
-        installation.last_error = str(exc)
+        if isinstance(exc, SafeSyncError):
+            detail = str(exc)
+        else:
+            logger.exception('Connector sync failed for %s', installation.connector_key)
+            detail = 'Processing source changes failed. Check server logs.'
+        installation.last_error = detail
         installation.save(update_fields=['last_error'])
         raise ConnectorSyncError(
-            f'{connector_name} sync failed for {source.title if "source" in locals() and source else installation.source_key}: '
-            f'{exc}. The saved cursor was not advanced; correct the issue and retry.'
+            f'Connector {installation.connector_key} sync failed: '
+            f'{detail} The saved cursor was not advanced; correct the issue and retry.'
         ) from exc

@@ -1,13 +1,17 @@
 """Conformance tests at the public connector and tenant portal boundary."""
 
 import json
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from portal.connectors import ConnectorSyncError, install_source, registry, sync_source
+from portal.apps import PortalConfig
+from portal.connectors.api import (ConnectorError, ConnectorRegistry, ConnectorSource,
+                                   ConnectorSyncError, SourceChange, SourceItem, SyncBatch, registry)
+from portal.connectors.sync import install_source, sync_source
 from portal.graph import GraphStore, VECTOR_DIMENSION
 from portal.ingestion import vector_search
 from portal.models import ConnectorInstallation, Membership, OntologyVersion, SourceRevision, Tenant
@@ -18,6 +22,58 @@ def fixture_embedding(text, tenant):
     vector = [0.0] * VECTOR_DIMENSION
     vector[0 if 'search' in text.lower() else 1] = 1.0
     return vector
+
+
+class ExternalExampleConnector:
+    key = 'external-example'
+    name = 'External example'
+
+    def discover_sources(self, config):
+        return (ConnectorSource('demo', 'Demo source', 'https://external.example/demo'),)
+
+    def fetch_changes(self, source, cursor, config):
+        return SyncBatch((SourceChange(item=SourceItem(
+            source_id='item-1', revision='1', title='External item',
+            content='name: External item', canonical_url='https://external.example/demo/item-1',
+        )),), {'last': 'item-1'})
+
+
+class ConnectorRegistryTests(SimpleTestCase):
+    def test_django_startup_does_not_load_broken_external_entry_point(self):
+        isolated = ConnectorRegistry()
+        broken = SimpleNamespace(name='broken', load=lambda: (_ for _ in ()).throw(
+            RuntimeError('secret=should-stay-in-server-logs')))
+        with patch('portal.connectors.api.registry', isolated), patch(
+                'portal.connectors.api.entry_points', return_value={'noesis.connectors': [broken]}):
+            PortalConfig('portal', __import__('portal')).ready()
+            self.assertTrue(isolated.contains('release-bulletin', load=False))
+            with self.assertLogs('portal.connectors.api', level='ERROR'):
+                self.assertEqual([connector.key for connector in isolated.all()], ['release-bulletin'])
+        self.assertIn('broken', isolated.load_errors()[0])
+        self.assertNotIn('secret=', isolated.load_errors()[0])
+
+    def test_external_entry_point_loads_without_core_registration(self):
+        isolated = ConnectorRegistry()
+        point = SimpleNamespace(name='external-example', load=lambda: ExternalExampleConnector)
+        with patch('portal.connectors.api.entry_points',
+                   return_value={'noesis.connectors': [point]}):
+            self.assertIsInstance(isolated.get('external-example'), ExternalExampleConnector)
+        self.assertEqual(isolated.load_errors(), ())
+
+    def test_bad_constructor_does_not_block_other_connectors(self):
+        class BrokenConnector:
+            def __init__(self):
+                raise RuntimeError('secret=should-stay-in-server-logs')
+
+        isolated = ConnectorRegistry()
+        points = [SimpleNamespace(name='broken', load=lambda: BrokenConnector),
+                  SimpleNamespace(name='external-example', load=lambda: ExternalExampleConnector)]
+        with patch('portal.connectors.api.entry_points',
+                   return_value={'noesis.connectors': points}), \
+                self.assertLogs('portal.connectors.api', level='ERROR'):
+            self.assertIsInstance(isolated.get('external-example'), ExternalExampleConnector)
+        self.assertEqual(len(isolated.load_errors()), 1)
+        self.assertNotIn('secret=', isolated.load_errors()[0])
 
 
 class ConnectorConformanceTests(TestCase):
@@ -148,16 +204,52 @@ class ConnectorConformanceTests(TestCase):
         old_cursor = installation.cursor
         old_content = SourceRevision.objects.get(tenant=self.tenant, deleted=False).content
         with patch.object(registry.get('release-bulletin'), 'fetch_changes',
-                          side_effect=RuntimeError('upstream returned malformed page token')):
+                          side_effect=RuntimeError('upstream returned malformed page token')), \
+                self.assertLogs('portal.connectors.sync', level='ERROR'):
             with self.assertRaises(ConnectorSyncError) as error:
                 sync_source(installation)
-        self.assertIn('malformed page token', str(error.exception))
+        self.assertIn('Fetching source changes failed', str(error.exception))
         self.assertIn('cursor was not advanced', str(error.exception))
+        self.assertNotIn('malformed page token', str(error.exception))
         installation.refresh_from_db()
         self.assertEqual(installation.cursor, old_cursor)
-        self.assertIn('malformed page token', installation.last_error)
+        self.assertIn('Fetching source changes failed', installation.last_error)
+        self.assertNotIn('malformed page token', installation.last_error)
         self.assertEqual(SourceRevision.objects.get(tenant=self.tenant, deleted=False).content, old_content)
         self.assertEqual(GraphStore().count(self.tenant, 'Claim'), 3)
+
+    def test_connector_entry_point_load_failure_is_actionable_in_setup_page(self):
+        isolated = ConnectorRegistry()
+        broken = SimpleNamespace(name='broken', load=lambda: (_ for _ in ()).throw(
+            RuntimeError('secret=should-stay-in-server-logs')))
+        with patch('portal.views.registry', isolated), patch(
+                'portal.connectors.api.entry_points', return_value={'noesis.connectors': [broken]}), \
+                self.assertLogs('portal.connectors.api', level='ERROR'):
+            response = self.client.get(reverse('connector_setup', args=[self.tenant.slug]))
+        self.assertContains(response, 'Could not load connector entry point')
+        self.assertContains(response, 'broken')
+        self.assertContains(response, 'check its package, dependencies')
+        self.assertNotContains(response, 'secret=')
+
+    def test_external_entry_point_works_through_setup_and_sync(self):
+        isolated = ConnectorRegistry()
+        point = SimpleNamespace(name='external-example', load=lambda: ExternalExampleConnector)
+        with patch('portal.views.registry', isolated), patch('portal.connectors.sync.registry', isolated), \
+                patch('portal.connectors.api.entry_points',
+                      return_value={'noesis.connectors': [point]}), \
+                patch('portal.connectors.sync.ingest') as ingest_item:
+            response = self.client.post(reverse('connector_setup', args=[self.tenant.slug]), {
+                'connector_key': 'external-example', 'config_json': '{}',
+            })
+            self.assertContains(response, 'Demo source')
+            response = self.client.post(reverse('connector_setup', args=[self.tenant.slug]), {
+                'connector_key': 'external-example', 'config_json': '{}',
+                'source_key': 'demo', 'action': 'install',
+            })
+        self.assertRedirects(response, reverse('connector_setup', args=[self.tenant.slug]))
+        installation = ConnectorInstallation.objects.get(tenant=self.tenant, connector_key='external-example')
+        self.assertEqual(installation.cursor, {'last': 'item-1'})
+        self.assertEqual(ingest_item.call_args.args[2].source_id, 'external-example/demo/item-1')
 
     def test_reconciliation_handles_qualified_source_ids_with_reserved_characters(self):
         config = {'catalog': 'releases/2026', 'entries': [{

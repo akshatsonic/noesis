@@ -4,6 +4,7 @@
 <div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / Connectors</p><h1>Source connectors</h1>
 <p>Connector configuration and sync cursors belong to this tenant.</p></div>
 {% if error %}<div class="panel error" role="alert">{{ error }}</div>{% endif %}
+{% for load_error in load_errors %}<div class="panel error" role="alert">{{ load_error }}</div>{% endfor %}
 <section class="panel"><h2>Discover a source</h2>
 <form method="post">{% csrf_token %}
   <label for="connector-key">Connector</label><select id="connector-key" name="connector_key">

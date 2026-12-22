@@ -34,7 +34,7 @@ Ontology extraction matches structured `key: value` lines against the tenant's a
 
 ## Add a connector package
 
-1. Implement and locally exercise the two methods above. Raise `ConnectorError` with a concrete correction when config, access, pagination or source data is invalid.
+1. Implement and locally exercise the two methods above. Raise `ConnectorError` with a concrete correction when config, access, pagination or source data is invalid. Noesis records connector exceptions in server logs and shows a general correction in the portal so upstream error text cannot disclose credentials.
 2. Add an entry point to the package metadata:
 
    ```toml
@@ -43,6 +43,7 @@ Ontology extraction matches structured `key: value` lines against the tenant's a
    ```
 
    The entry point may refer to a connector instance or a no-argument connector class. Noesis discovers installed entry points without changes to core ingestion.
+   The entry point name must match the connector's `key`. A failed package load or constructor is shown on the setup page; other connectors remain available.
 3. Keep configuration, credentials, cursor and last failure scoped to the tenant's `ConnectorInstallation`. When configuration changes, the existing source cursor resets so the source can be safely rediscovered.
 4. Return normalized `SourceItem` records and `SyncBatch` changes. Do not call model or embedding providers directly. Core extraction and embedding continue to enforce tenant approval for the exact configured remote destination through `send_source_content`.
 5. Add conformance tests for discovery/configuration, repeated delivery, changed revisions, explicit and reconciled deletion, cursor retry behavior, tenant isolation, useful failures, anchors, attachments, and portal inspection.

@@ -2,12 +2,16 @@
 
 from dataclasses import dataclass, field
 from importlib.metadata import entry_points
+import logging
 from typing import Any, Mapping, Protocol, Sequence
 from urllib.parse import urlparse
 
 
+logger = logging.getLogger(__name__)
+
+
 class ConnectorError(Exception):
-    """Actionable connector failure safe to show in tenant administration."""
+    """Connector failure; caller must sanitize messages from external packages."""
 
 
 class ConnectorSyncError(ConnectorError):
@@ -136,6 +140,7 @@ class ConnectorRegistry:
     def __init__(self):
         self._connectors: dict[str, Connector] = {}
         self._entry_points_loaded = False
+        self._load_errors: list[str] = []
 
     def register(self, connector: Connector) -> None:
         if not connector.key or not connector.name:
@@ -158,26 +163,44 @@ class ConnectorRegistry:
         self._load_entry_points()
         return tuple(self._connectors[key] for key in sorted(self._connectors))
 
-    def contains(self, key: str) -> bool:
+    def load_errors(self) -> tuple[str, ...]:
         self._load_entry_points()
+        return tuple(self._load_errors)
+
+    def contains(self, key: str, *, load: bool = True) -> bool:
+        if load:
+            self._load_entry_points()
         return key in self._connectors
 
     def _load_entry_points(self) -> None:
         if self._entry_points_loaded:
             return
-        points = entry_points()
-        points = points.select(group='noesis.connectors') if hasattr(points, 'select') else points.get('noesis.connectors', ())
+        try:
+            points = entry_points()
+            points = (points.select(group='noesis.connectors') if hasattr(points, 'select')
+                      else points.get('noesis.connectors', ()))
+        except Exception:
+            logger.exception('Could not discover connector entry points')
+            self._load_errors.append(
+                'Could not discover installed connector packages; check package metadata and server logs.'
+            )
+            self._entry_points_loaded = True
+            return
         for point in points:
             try:
                 connector = point.load()
-            except Exception as exc:
-                raise ConnectorError(
-                    f'Could not load connector entry point {point.name!r}; '
-                    'check that its package dependencies and module are installed.'
-                ) from exc
-            connector = connector() if isinstance(connector, type) else connector
-            if connector.key not in self._connectors:
+                connector = connector() if isinstance(connector, type) else connector
+                if point.name in self._connectors:
+                    raise ValueError(f'Connector key {point.name!r} is already registered.')
+                if connector.key != point.name:
+                    raise ValueError('The connector key must match its entry point name.')
                 self.register(connector)
+            except Exception as exc:
+                logger.exception('Could not load connector entry point %s', point.name)
+                self._load_errors.append(
+                    f'Could not load connector entry point {point.name!r}; '
+                    'check its package, dependencies, constructor, and connector key.'
+                )
         self._entry_points_loaded = True
 
 

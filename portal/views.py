@@ -15,8 +15,13 @@ from .models import ConnectorInstallation, DestinationApproval, Membership, Onto
 from .ontology import OntologyError, TEMPLATE, describe, parse_ontology
 from .ingestion import EXAMPLE_CONTENT, example_item, ingest
 from .graph import GraphStore
-from .connectors import ConnectorError, install_source, registry, sync_source
+from .connectors.api import ConnectorError, registry
+from .connectors.sync import install_source, sync_source
 import json
+import logging
+
+
+logger = logging.getLogger(__name__)
 
 
 def index(request):
@@ -216,10 +221,11 @@ def index_example(request, slug):
 @login_required
 def connectors(request, slug):
     tenant = member_tenant(request, slug)
-    available = registry.all()
     installations = ConnectorInstallation.objects.filter(tenant=tenant).order_by('connector_key', 'source_key')
-    context = {'tenant': tenant, 'connectors': available, 'installations': installations,
+    context = {'tenant': tenant, 'installations': installations,
                'config_json': '{\n  "catalog": "product-releases"\n}'}
+    context['connectors'] = registry.all()
+    context['load_errors'] = registry.load_errors()
     if request.method == 'POST':
         connector_key = request.POST.get('connector_key', '').strip()
         config_text = request.POST.get('config_json', '{}')
@@ -229,7 +235,13 @@ def connectors(request, slug):
             if not isinstance(config, dict):
                 raise ConnectorError('Connector configuration must be a JSON object.')
             connector = registry.get(connector_key)
-            discovered = connector.discover_sources(config)
+            try:
+                discovered = connector.discover_sources(config)
+            except Exception as exc:
+                logger.exception('Connector discovery failed for %s', connector_key)
+                raise ConnectorError(
+                    'Source discovery failed. Check connector configuration and server logs.'
+                ) from exc
             if not source_key:
                 context.update({'selected_connector': connector_key, 'config_json': config_text,
                                 'discovered': discovered})
@@ -243,7 +255,8 @@ def connectors(request, slug):
             context.update({'error': str(exc), 'selected_connector': connector_key,
                             'config_json': config_text, 'selected_source_key': source_key})
         except Exception as exc:
-            context.update({'error': f'Connector setup failed: {exc}. Check configuration and connector logs.',
+            logger.exception('Connector setup failed for %s', connector_key)
+            context.update({'error': 'Connector setup failed. Check server logs.',
                             'selected_connector': connector_key, 'config_json': config_text,
                             'selected_source_key': source_key})
     return render(request, 'portal/connector_setup.html', context)

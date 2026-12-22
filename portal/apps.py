@@ -9,5 +9,5 @@ class PortalConfig(AppConfig):
         from .connectors.api import registry
         from .connectors.release_bulletin import ReleaseBulletinConnector
 
-        if not registry.contains('release-bulletin'):
+        if not registry.contains('release-bulletin', load=False):
             registry.register(ReleaseBulletinConnector())
