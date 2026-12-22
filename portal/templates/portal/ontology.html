@@ -4,8 +4,14 @@
 <div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / Ontology</p>
   <h1>Customer ontology</h1>{% if active %}<p>Active revision {{ active.number }} · {{ active.name }} ({{ active.source }})</p>{% endif %}</div>
 <section class="panel ontology-graph-panel"><div class="section-heading"><div><p class="eyebrow">Schema map</p><h2>Concept graph</h2></div><span class="graph-count">{{ graph_nodes|length }} concepts · {{ graph_edges|length }} relationships</span></div>
-  {% if graph_edges %}<div class="ontology-graph" role="img" aria-label="Ontology graph of concepts and relationships">
-    {% for edge in graph_edges %}<article class="graph-edge"><div class="graph-node"><span class="node-kind">Class</span><strong>{{ edge.source|cut:'https://noesis.example/ontology#' }}</strong></div><div class="edge-link"><span class="edge-line"></span><span class="edge-label" title="{{ edge.comment }}">{{ edge.label }}</span><span class="edge-line"></span><small>Object property</small></div><div class="graph-node"><span class="node-kind">Class</span><strong>{{ edge.target|cut:'https://noesis.example/ontology#' }}</strong></div></article>{% endfor %}
+  {% if graph_edges %}<div class="ontology-graph" aria-label="Ontology graph of concepts and relationships">
+    <svg viewBox="0 0 900 520" role="img" aria-labelledby="ontology-graph-title ontology-graph-description">
+      <title id="ontology-graph-title">{{ active.name }} concept graph</title><desc id="ontology-graph-description">Classes are shown as nodes. Object properties connect their declared domain and range.</desc>
+      <defs><marker id="ontology-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" /></marker></defs>
+      {% for edge in graph_edges %}<line class="graph-connection" x1="{{ edge.source_x }}" y1="{{ edge.source_y }}" x2="{{ edge.target_x }}" y2="{{ edge.target_y }}" marker-end="url(#ontology-arrow)" />
+      <text class="graph-edge-label" x="{{ edge.label_x }}" y="{{ edge.label_y }}">{{ edge.label }}</text>{% endfor %}
+      {% for node in graph_nodes %}<g class="graph-concept" transform="translate({{ node.x }},{{ node.y }})"><circle r="49" /><text class="graph-node-type" y="-7">CLASS</text><text class="graph-node-name" y="13">{{ node.label|default:node.uri }}</text></g>{% endfor %}
+    </svg>
   </div>{% else %}<p class="graph-empty">No object property has both a declared domain and range yet. Add <code>rdfs:domain</code> and <code>rdfs:range</code> to connect classes.</p>{% endif %}
   {% for node in graph_nodes %}{% if node.node_type == 'unbound-property' %}<p class="unbound-property"><strong>{{ node.label|default:node.uri }}</strong> needs a {{ node.missing }} to appear as a relationship.</p>{% endif %}{% endfor %}
 </section>

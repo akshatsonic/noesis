@@ -68,9 +68,19 @@ def describe_graph(graph):
     """Return explicit ontology graph nodes and object-property edges."""
     terms = {term['uri']: term for term in describe(graph)}
     nodes = []
+    classes = []
     for uri, term in terms.items():
         if term['kind'] == 'Class':
-            nodes.append({**term, 'node_type': 'class'})
+            classes.append({**term, 'node_type': 'class'})
+    import math
+    center_x, center_y, radius = 450, 260, 190
+    positions = {}
+    for index, node in enumerate(classes):
+        angle = -math.pi / 2 + (2 * math.pi * index / max(len(classes), 1))
+        node['x'] = round(center_x + radius * math.cos(angle))
+        node['y'] = round(center_y + radius * math.sin(angle))
+        positions[node['uri']] = (node['x'], node['y'])
+        nodes.append(node)
     edges = []
     for prop in sorted(graph.subjects(RDF.type, OWL.ObjectProperty), key=str):
         domains = sorted(str(value) for value in graph.objects(prop, RDFS.domain))
@@ -82,6 +92,10 @@ def describe_graph(graph):
                     'source': domain, 'target': range_, 'uri': str(prop),
                     'label': term['label'] or str(prop).rsplit('#', 1)[-1],
                     'comment': term['comment'],
+                    'source_x': positions[domain][0], 'source_y': positions[domain][1],
+                    'target_x': positions[range_][0], 'target_y': positions[range_][1],
+                    'label_x': (positions[domain][0] + positions[range_][0]) // 2,
+                    'label_y': (positions[domain][1] + positions[range_][1]) // 2 - 12,
                 })
         if not domains or not ranges:
             nodes.append({**term, 'node_type': 'unbound-property',
