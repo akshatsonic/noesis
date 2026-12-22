@@ -9,12 +9,20 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
+from neo4j.exceptions import ServiceUnavailable
 
 from .forms import OntologyForm, SignupForm, TenantForm
-from .models import DestinationApproval, Membership, OntologyVersion, SourceRevision, Tenant
-from .ontology import OntologyError, TEMPLATE, describe, parse_ontology
+from .models import ConnectorInstallation, DestinationApproval, Membership, OntologyVersion, SourceRevision, Tenant
+from .ontology import OntologyError, TEMPLATE, describe, describe_graph, parse_ontology
 from .ingestion import EXAMPLE_CONTENT, example_item, ingest
 from .graph import GraphStore
+from .connectors.api import ConnectorError, registry
+from .connectors.sync import install_source, sync_source
+import json
+import logging
+
+
+logger = logging.getLogger(__name__)
 
 
 def index(request):
@@ -84,11 +92,14 @@ def tenant_home(request, slug):
         {'kind': kind, 'label': label, 'url': url, 'approved': (kind, url) in approvals}
         for kind, (label, url) in settings.NOESIS_PROCESSING_DESTINATIONS.items()
     ]
+    sources = SourceRevision.objects.filter(tenant=tenant, deleted=False)
     return render(request, 'portal/home.html', {
         'tenant': tenant, 'destinations': destinations,
         'approved_count': sum(item['approved'] for item in destinations),
-        'content_count': SourceRevision.objects.filter(tenant=tenant).count(),
+        'content_count': sources.count(),
+        'recent_sources': sources.order_by('-pk')[:4],
         'ontology': OntologyVersion.objects.filter(tenant=tenant, active=True).first(),
+        'connector_count': ConnectorInstallation.objects.filter(tenant=tenant).count(),
     })
 
 
@@ -129,19 +140,43 @@ def rotate_join_code(request, slug):
 @login_required
 def source_list(request, slug):
     tenant = member_tenant(request, slug)
-    items = SourceRevision.objects.filter(tenant=tenant).order_by('title')
-    return render(request, 'portal/content.html', {'tenant': tenant, 'items': items})
+    items = SourceRevision.objects.filter(tenant=tenant, deleted=False).order_by('title')
+    predicate = request.GET.get('predicate')
+    context = {'tenant': tenant, 'items': items}
+    if predicate:
+        context['property_name'] = request.GET.get('property') or predicate
+        try:
+            claims = GraphStore().graph_search(tenant, predicate)
+        except ServiceUnavailable:
+            context['graph_unavailable'] = True
+        else:
+            sources = {
+                (item.source_id, item.revision): item
+                for item in items.filter(source_id__in={claim.source_revision.source_id for claim in claims})
+            }
+            context['evidence'] = [
+                {'item': item, 'line': claim.evidence.line_number, 'text': claim.evidence.text}
+                for claim in claims
+                if (item := sources.get((claim.source_revision.source_id, claim.source_revision.revision)))
+            ]
+    return render(request, 'portal/content.html', context)
 
 
 @login_required
 def source_revision(request, slug, item_id):
     tenant = member_tenant(request, slug)
-    item = get_object_or_404(SourceRevision, tenant=tenant, pk=item_id)
-    return render(request, 'portal/item.html', {
-        'tenant': tenant, 'item': item,
-        'claims': GraphStore().claims_for_revision(tenant, item.source_id, item.revision),
-        'unmapped': GraphStore().unmapped_for_revision(tenant, item.source_id, item.revision),
-    })
+    item = get_object_or_404(SourceRevision, tenant=tenant, pk=item_id, deleted=False)
+    context = {'tenant': tenant, 'item': item}
+    store = GraphStore()
+    try:
+        claims = store.claims_for_revision(tenant, item.source_id, item.revision)
+        unmapped = store.unmapped_for_revision(tenant, item.source_id, item.revision)
+    except ServiceUnavailable:
+        logger.warning('Memgraph is unavailable while loading source revision %s', item.pk)
+        context['graph_unavailable'] = True
+    else:
+        context.update(claims=claims, unmapped=unmapped)
+    return render(request, 'portal/item.html', context)
 
 
 @login_required
@@ -193,9 +228,12 @@ def ontology(request, slug):
                                                name=form.cleaned_data['name'], source=mode,
                                                rdf_text=graph.serialize(format='turtle'), active=True)
             return redirect('ontology', slug=slug)
-    terms = describe(parse_ontology(active.rdf_text)) if active else []
+    graph = parse_ontology(active.rdf_text) if active else None
+    terms = describe(graph) if graph is not None else []
+    graph_nodes, graph_edges = describe_graph(graph) if graph is not None else ([], [])
     return render(request, 'portal/ontology.html', {'tenant': tenant, 'active': active,
-                                                      'terms': terms, 'form': form})
+                                                      'terms': terms, 'form': form,
+                                                      'graph_data': {'nodes': graph_nodes, 'edges': graph_edges}})
 
 
 @login_required
@@ -208,6 +246,62 @@ def index_example(request, slug):
     canonical_url = request.build_absolute_uri(reverse('example_source', args=[slug]))
     item = ingest(tenant, active, example_item(canonical_url))
     return redirect('source_revision', slug=slug, item_id=item.pk)
+
+
+@login_required
+def connectors(request, slug):
+    tenant = member_tenant(request, slug)
+    installations = ConnectorInstallation.objects.filter(tenant=tenant).order_by('connector_key', 'source_key')
+    context = {'tenant': tenant, 'installations': installations,
+               'config_json': '{\n  "catalog": "product-releases"\n}'}
+    context['connectors'] = registry.all()
+    context['load_errors'] = registry.load_errors()
+    if request.method == 'POST':
+        connector_key = request.POST.get('connector_key', '').strip()
+        config_text = request.POST.get('config_json', '{}')
+        source_key = request.POST.get('source_key', '').strip()
+        try:
+            config = json.loads(config_text)
+            if not isinstance(config, dict):
+                raise ConnectorError('Connector configuration must be a JSON object.')
+            connector = registry.get(connector_key)
+            try:
+                discovered = connector.discover_sources(config)
+            except Exception as exc:
+                logger.exception('Connector discovery failed for %s', connector_key)
+                raise ConnectorError(
+                    'Source discovery failed. Check connector configuration and server logs.'
+                ) from exc
+            if not source_key:
+                context.update({'selected_connector': connector_key, 'config_json': config_text,
+                                'discovered': discovered})
+                return render(request, 'portal/connector_setup.html', context)
+            if not any(source.key == source_key for source in discovered):
+                raise ConnectorError(f'Source {source_key!r} is not present in discovery results.')
+            installation = install_source(tenant, connector_key, config, source_key)
+            sync_source(installation)
+            return redirect('connector_setup', slug=slug)
+        except (json.JSONDecodeError, ConnectorError) as exc:
+            context.update({'error': str(exc), 'selected_connector': connector_key,
+                            'config_json': config_text, 'selected_source_key': source_key})
+        except Exception as exc:
+            logger.exception('Connector setup failed for %s', connector_key)
+            context.update({'error': 'Connector setup failed. Check server logs.',
+                            'selected_connector': connector_key, 'config_json': config_text,
+                            'selected_source_key': source_key})
+    return render(request, 'portal/connector_setup.html', context)
+
+
+@login_required
+@require_POST
+def connector_sync(request, slug, installation_id):
+    tenant = member_tenant(request, slug)
+    installation = get_object_or_404(ConnectorInstallation, tenant=tenant, pk=installation_id)
+    try:
+        sync_source(installation)
+    except ConnectorError:
+        pass  # The tenant-scoped installation stores the actionable error for display.
+    return redirect('connector_setup', slug=slug)
 
 
 @login_required

@@ -4,9 +4,9 @@
 
 **Blocked by:** 03: Index one example source end to end.
 
-**Status:** ready-for-agent
+**Status:** implemented on `feat/public-connector-interface`
 
-- [ ] The public contract covers discovery, stable identity, revisions, cursors, deletions, links, attachments, and normalized content.
-- [ ] A contributor guide and conformance checks exercise a new connector from setup through inspection.
-- [ ] A failing connector reports actionable errors without corrupting previously indexed knowledge.
+- [x] The public contract covers discovery, stable identity, revisions, cursors, deletions, links, attachments, and normalized content.
+- [x] A contributor guide and conformance checks exercise a new connector from setup through inspection.
+- [x] A failing connector reports actionable errors without corrupting previously indexed knowledge.
 

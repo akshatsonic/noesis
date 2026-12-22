@@ -4,6 +4,8 @@ Noesis is an open-source platform for building tenant-owned knowledge graphs fro
 
 See the [implementation roadmap](ROADMAP.md), [glossary](GLOSSARY.md), [architecture decisions](docs/adr/), and [agent tickets](docs/tickets/).
 
+Contributors can add source integrations through the [public connector interface](docs/connectors.md). The Release bulletin example demonstrates connector discovery, tenant-scoped config, incremental sync, source-specific section chunks, attachment metadata and portal inspection without depending on GitHub, Slack or Confluence.
+
 ## Run locally
 
 Install [Python 3.10+](https://www.python.org/downloads/), [Docker](https://docs.docker.com/get-docker/), and [Ollama](https://ollama.com/download). Memgraph runs in Docker; Ollama runs the local embedding model.
@@ -35,6 +37,8 @@ If Memgraph reports a vector index dimension mismatch after switching models, re
 4. In another terminal, run `python manage.py demo_retrieval YOUR_TENANT_SLUG` to see a Memgraph relationship traversal for `dependsOn` and a native vector-index lookup for `dependsOn Search`.
 
 All administrators in a tenant can inspect its content; there are no per-administrator source ACLs. The example connector is deliberately one structured product note. It exercises the ingestion contracts without implementing GitHub, Slack, or Confluence.
+
+The ontology explorer ships with compiled assets served by Django. After editing its React source, run `npm ci --prefix frontend` and `npm run build --prefix frontend` to rebuild them.
 
 ## Verify
 

@@ -2,6 +2,20 @@
 {% block title %}Ingested content{% endblock %}
 {% block content %}
 <div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / Content</p><h1>Ingested content</h1></div>
+{% if property_name %}
+<section class="panel">
+  <h2>Evidence for {{ property_name }}</h2>
+  <p><a href="{% url 'ontology' tenant.slug %}">Back to ontology</a></p>
+  {% if graph_unavailable %}<p role="status">Source evidence is temporarily unavailable.</p>
+  {% else %}
+    {% for entry in evidence %}
+    <article><p><a href="{% url 'source_revision' tenant.slug entry.item.pk %}">{{ entry.item.title }}</a> · Line {{ entry.line }}</p>
+      <blockquote>{{ entry.text }}</blockquote></article>
+    {% empty %}<p>No indexed evidence for this property.</p>{% endfor %}
+  {% endif %}
+</section>
+{% else %}
 <div class="panel">{% for item in items %}<p><a href="{% url 'source_revision' tenant.slug item.pk %}">{{ item.title }}</a> <small>Revision {{ item.revision }}</small></p>
   {% empty %}<p>No source content has been ingested yet. Choose an ontology and index the example item from the tenant page.</p>{% endfor %}</div>
+{% endif %}
 {% endblock %}

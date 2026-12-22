@@ -1,28 +1,60 @@
 {% extends 'portal/base.html' %}
 {% block title %}{{ tenant.name }}{% endblock %}
 {% block content %}
-<div class="page-head"><p class="eyebrow">Tenant / {{ tenant.slug }}</p><h1>{{ tenant.name }}</h1><p>Setup status and approved model processing destinations.</p></div>
-<section class="panel"><h2>Setup status</h2><div class="status-grid">
-  <div><strong>Account</strong><span class="badge good">Ready</span></div>
-  <div><strong>Tenant</strong><span class="badge good">Ready</span></div>
-  <div><strong>Processing approvals</strong><span class="badge">{{ approved_count }} of 3 approved</span></div>
-  <div><strong>Ingested content</strong><a href="{% url 'source_list' tenant.slug %}">{{ content_count }} items →</a></div>
-</div></section>
-<section class="panel"><h2>Customer ontology</h2>
-  {% if ontology %}<p>Active revision {{ ontology.number }} · {{ ontology.name }}</p>{% else %}<p>No ontology selected yet.</p>{% endif %}
-  <p><a href="{% url 'ontology' tenant.slug %}">Choose or inspect ontology →</a></p>
+<section class="workspace-overview" aria-labelledby="workspace-title">
+  <div class="overview-heading">
+    <div><p>Workspace overview</p><h1 id="workspace-title">{{ tenant.name }}</h1></div>
+    <a class="button" href="{% url 'ontology' tenant.slug %}">Open ontology</a>
+  </div>
+  <dl class="overview-metrics">
+    <div><dt>Indexed source revisions</dt><dd>{{ content_count }}</dd></div>
+    <div><dt>Installed connectors</dt><dd>{{ connector_count }}</dd></div>
+    <div><dt>Approved destinations</dt><dd>{{ approved_count }} <small>/ {{ destinations|length }}</small></dd></div>
+  </dl>
 </section>
-<section class="panel"><h2>Example source</h2><p>Index one structured product note using the active ontology.</p>
-  <form method="post" action="{% url 'index_example' tenant.slug %}">{% csrf_token %}<button>Index example item</button></form>
-</section>
-<section><h2>Processing destinations</h2><p>Source content can be sent only to the destination approved for this tenant and processing type. Changing a configured URL requires a new approval.</p>
-  <div class="grid">{% for destination in destinations %}<article class="panel destination">
-    <p class="eyebrow">{{ destination.kind }}</p><h3>{{ destination.label }}</h3><code>{{ destination.url }}</code>
+
+<div class="workspace-panels">
+  <section class="panel workspace-tools">
+    <h2>Workspace tools</h2>
+    <div class="tool-row">
+      <div><h3>Customer ontology</h3>
+        {% if ontology %}<p>Revision {{ ontology.number }} · {{ ontology.name }}</p>{% else %}<p>No active ontology</p>{% endif %}
+      </div>
+      <a href="{% url 'ontology' tenant.slug %}">Manage ontology</a>
+    </div>
+    <div class="tool-row">
+      <div><h3>Source connectors</h3><p>Discover and sync sources.</p></div>
+      <a href="{% url 'connector_setup' tenant.slug %}">Manage connectors</a>
+    </div>
+    <div class="tool-row">
+      <div><h3>Example source</h3><p>Index a sample product note.</p></div>
+      <form method="post" action="{% url 'index_example' tenant.slug %}">{% csrf_token %}<button class="secondary">Index example item</button></form>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="section-heading"><h2>Recent source revisions</h2><a href="{% url 'source_list' tenant.slug %}">View all content</a></div>
+    {% if recent_sources %}
+    <ul class="source-cards">
+      {% for item in recent_sources %}
+      <li><a href="{% url 'source_revision' tenant.slug item.pk %}">
+        <span>{{ item.connector_key }}</span><strong>{{ item.title }}</strong><small>Revision {{ item.revision }}</small>
+      </a></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="empty-state">Indexed sources will appear here.</p>{% endif %}
+  </section>
+</div>
+
+<section class="panel approvals-panel">
+  <div class="section-heading"><h2>Processing destinations</h2></div>
+  <p>Review where each type of processing can send source content. A change to the destination URL requires a new approval.</p>
+  <div class="grid">{% for destination in destinations %}<article class="destination">
+    <p class="destination-kind">{{ destination.kind|capfirst }}</p><h3>{{ destination.label }}</h3><code>{{ destination.url }}</code>
     {% if destination.approved %}<p class="badge good">Approved</p><form method="post" action="{% url 'revoke_destination' tenant.slug destination.kind %}">{% csrf_token %}<button class="secondary">Revoke approval</button></form>
     {% else %}<p class="badge">Approval required</p><form method="post" action="{% url 'approve_destination' tenant.slug destination.kind %}">{% csrf_token %}<input type="hidden" name="url" value="{{ destination.url }}"><button>Approve destination</button></form>{% endif %}
   </article>{% endfor %}</div>
 </section>
-<section class="panel"><h2>Administrator access</h2><p>All administrators in this tenant can inspect its ingested content.</p>
+<section class="panel access-panel"><div><h2>Administrator access</h2><p>Tenant administrators can inspect ingested content.</p></div>
   <form method="post" action="{% url 'rotate_join_code' tenant.slug %}">{% csrf_token %}<button class="secondary">Generate a new join code</button></form>
 </section>
 {% endblock %}

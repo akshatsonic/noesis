@@ -30,6 +30,9 @@ An identifiable message, page, repository artifact, or attachment from a connect
 **Source Revision**:
 A particular state of a source item from which evidence was extracted.
 
+**Connector Source**:
+A tenant-configured collection or endpoint discovered by a connector. Its connector-owned cursor and item identity are scoped to that source.
+
 **Preferred Claim**:
 The source claim selected by a tenant's priority, recency, and verification rules for a particular use and time. Other source claims remain available as evidence.
 _Avoid_: Ground truth

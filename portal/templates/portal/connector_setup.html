@@ -1,0 +1,30 @@
+{% extends 'portal/base.html' %}
+{% block title %}Connectors{% endblock %}
+{% block content %}
+<div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / Connectors</p><h1>Source connectors</h1>
+<p>Connector configuration and sync cursors belong to this tenant.</p></div>
+{% if error %}<div class="panel error" role="alert">{{ error }}</div>{% endif %}
+{% for load_error in load_errors %}<div class="panel error" role="alert">{{ load_error }}</div>{% endfor %}
+<section class="panel"><h2>Discover a source</h2>
+<form method="post">{% csrf_token %}
+  <label for="connector-key">Connector</label><select id="connector-key" name="connector_key">
+    {% for connector in connectors %}<option value="{{ connector.key }}" {% if selected_connector == connector.key %}selected{% endif %}>{{ connector.name }} ({{ connector.key }})</option>{% endfor %}
+  </select>
+  <label for="config-json">Tenant connector configuration (JSON)</label>
+  <textarea id="config-json" name="config_json" rows="9" spellcheck="false">{{ config_json }}</textarea>
+  {% if discovered %}<label for="source-key">Discovered source</label><select id="source-key" name="source_key">
+    {% for source in discovered %}<option value="{{ source.key }}">{{ source.title }} — {{ source.canonical_url }}</option>{% endfor %}
+  </select><button name="action" value="install">Install and sync</button>
+  {% else %}<button name="action" value="discover">Discover sources</button>{% endif %}
+</form>
+{% if discovered %}<ul>{% for source in discovered %}<li>{{ source.key }} · {{ source.title }} · <a href="{{ source.canonical_url }}">{{ source.canonical_url }}</a></li>{% endfor %}</ul>{% endif %}
+<p>The Release bulletin example uses an offline fixture. Its discovered source is independent of GitHub, Slack and Confluence.</p>
+</section>
+<section class="panel"><h2>Installed sources</h2>
+{% for installation in installations %}<article><h3>{{ installation.connector_key }} / {{ installation.source_key }}</h3>
+<p>Cursor: <code>{{ installation.cursor|default:'not synced' }}</code> · Last sync: {{ installation.last_synced_at|default:'never' }}</p>
+{% if installation.last_error %}<p class="error" role="alert">{{ installation.last_error }}</p>{% endif %}
+<form method="post" action="{% url 'connector_sync' tenant.slug installation.pk %}">{% csrf_token %}<button class="secondary">Sync now</button></form></article>
+{% empty %}<p>No connectors installed.</p>{% endfor %}
+</section>
+{% endblock %}

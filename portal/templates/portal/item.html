@@ -4,6 +4,17 @@
 <div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / <a href="{% url 'source_list' tenant.slug %}">Content</a></p><h1>{{ item.title }}</h1>
   <p>Source ID {{ item.source_id }} · Revision {{ item.revision }} · <a href="{{ item.canonical_url }}" rel="noopener noreferrer">Original source ↗</a></p></div>
 <article class="panel content-body">{{ item.content|linebreaks }}</article>
+<section class="panel"><h2>Connector metadata and attachments</h2>
+  <p>Connector {{ item.connector_key }} · source {{ item.source_key }}</p>
+  {% if item.parent_source_id %}<p>Parent source ID {{ item.parent_source_id }}</p>{% endif %}
+  <p>Metadata <code>{{ item.metadata }}</code></p>
+  {% for attachment in item.attachments %}<p>Attachment: <a href="{{ attachment.canonical_url }}">{{ attachment.title }}</a>
+    · {{ attachment.media_type }} · {{ attachment.source_id }}</p>
+  {% empty %}<p>No attachments.</p>{% endfor %}
+</section>
+{% if graph_unavailable %}
+<section class="panel" role="status"><p>Source claims and evidence are temporarily unavailable. Refresh when the graph database is back online.</p></section>
+{% else %}
 <section class="panel"><h2>Source claims and RDF relationships</h2>
   {% for claim in claims %}<article class="claim"><p><strong>{{ claim.statement.subject }}</strong> →
     <code>{{ claim.statement.predicate }}</code> → {{ claim.statement.object }}</p>
@@ -15,4 +26,5 @@
   {% for evidence in unmapped %}<p><a href="{{ evidence.anchor }}">Line {{ evidence.line_number }}</a>: {{ evidence.text }}</p>
   {% empty %}<p>No unmapped lines.</p>{% endfor %}
 </section>
+{% endif %}
 {% endblock %}

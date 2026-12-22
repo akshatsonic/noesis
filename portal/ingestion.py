@@ -5,7 +5,7 @@ import math
 import os
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import replace
 from urllib.parse import quote
 
 from django.db import transaction
@@ -14,15 +14,8 @@ from rdflib import Graph, RDF, RDFS, OWL, URIRef, Literal
 from .graph import EvidenceRecord, GraphStore, RDFStatement
 from .models import SourceRevision
 from .processing import send_source_content
-
-
-@dataclass(frozen=True)
-class SourceItem:
-    source_id: str
-    revision: str
-    title: str
-    content: str
-    canonical_url: str
+from .connectors.api import SourceItem
+from .connectors.api import ContentChunk
 
 
 EXAMPLE_CONTENT = 'Product: Atlas\nname: Atlas\ndependsOn: Search\nOwner: Product team'
@@ -123,9 +116,10 @@ def graph_search(tenant, predicate):
     return GraphStore().graph_search(tenant, predicate)
 
 
-def ingest(tenant, ontology_version, item):
+def ingest(tenant, ontology_version, item, *, connector_key='legacy', source_key=''):
     if ontology_version.tenant_id != tenant.id or not ontology_version.active:
         raise ValueError('An active ontology for this tenant is required.')
+    item = replace(item, connector_key=connector_key, source_key=source_key)
     graph = Graph().parse(data=ontology_version.rdf_text, format='turtle')
     declarations = {}
     for owl_type in (OWL.Class, OWL.ObjectProperty, OWL.DatatypeProperty):
@@ -137,26 +131,39 @@ def ingest(tenant, ontology_version, item):
 
     subject = URIRef(f'https://noesis.example/source/{tenant.graph_id}/'
                      f'{quote(item.source_id, safe="")}')
+    chunks = tuple(item.chunks) or tuple(
+        ContentChunk(str(number), line, f'{item.canonical_url}#L{number}')
+        for number, line in enumerate(item.content.splitlines(), start=1)
+    )
     evidence = []
-    for line_number, line in enumerate(item.content.splitlines(), start=1):
-        anchor = f'{item.canonical_url}#L{line_number}'
-        key, separator, value = line.partition(':')
-        declaration = declarations.get(key.strip().casefold()) if separator and value.strip() else None
-        mapped = declaration is not None
-        statement = None
-        if mapped:
-            term, kind = declaration
-            if kind == OWL.Class:
-                predicate, obj = RDF.type, term
-            elif kind == OWL.ObjectProperty:
-                predicate = term
-                obj = URIRef(f'https://noesis.example/entity/{tenant.graph_id}/'
-                             f'{quote(value.strip().casefold(), safe="")}')
-            else:
-                predicate, obj = term, Literal(value.strip())
-            statement = RDFStatement.from_terms(subject, predicate, obj)
-        evidence.append(EvidenceRecord(line_number, line, anchor, mapped,
-                                       embed(line, tenant), statement))
+    line_number = 0
+    for chunk in chunks:
+        for chunk_line, line in enumerate(chunk.text.splitlines() or [chunk.text], start=1):
+            line_number += 1
+            key, separator, value = line.partition(':')
+            declaration = declarations.get(key.strip().casefold()) if separator and value.strip() else None
+            mapped = declaration is not None
+            statement = None
+            if mapped:
+                term, kind = declaration
+                if kind == OWL.Class:
+                    predicate, obj = RDF.type, term
+                elif kind == OWL.ObjectProperty:
+                    predicate = term
+                    obj = URIRef(f'https://noesis.example/entity/{tenant.graph_id}/'
+                                 f'{quote(value.strip().casefold(), safe="")}')
+                else:
+                    predicate, obj = term, Literal(value.strip())
+                statement = RDFStatement.from_terms(subject, predicate, obj)
+            anchor = chunk.anchor
+            if chunk_line > 1:
+                anchor = f'{anchor}&line={chunk_line}'
+            evidence.append(EvidenceRecord(line_number, line, anchor, mapped,
+                                           embed(line, tenant), statement,
+                                           context={**dict(chunk.context),
+                                                    **({'thread_context': dict(item.thread_context)}
+                                                       if item.thread_context else {})},
+                                           chunk_key=chunk.key))
     terms = [(str(term), str(owl_type)) for owl_type in (OWL.Class, OWL.ObjectProperty,
              OWL.DatatypeProperty) for term in graph.subjects(RDF.type, owl_type)]
     GraphStore().write_revision(tenant, ontology_version, item, terms, evidence)
@@ -166,6 +173,10 @@ def ingest(tenant, ontology_version, item):
         revision, _ = SourceRevision.objects.get_or_create(
             tenant=tenant, source_id=item.source_id, revision=item.revision,
             defaults={'title': item.title, 'content': item.content,
-                      'canonical_url': item.canonical_url, 'ontology_version': ontology_version},
+                      'canonical_url': item.canonical_url, 'ontology_version': ontology_version,
+                      'connector_key': connector_key, 'source_key': source_key,
+                      'metadata': dict(item.metadata),
+                      'attachments': [attachment.__dict__ for attachment in item.attachments],
+                      'parent_source_id': item.parent_source_id},
         )
     return revision
