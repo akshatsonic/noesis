@@ -1,5 +1,5 @@
 {% extends 'portal/base.html' %}
-{% load static %}
+{% load portal_assets %}
 {% block title %}Customer ontology{% endblock %}
 {% block content %}
 <div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / Ontology</p>
@@ -7,10 +7,10 @@
 {% if graph_data.nodes %}
 <section class="panel ontology-graph-panel" aria-labelledby="concept-graph-heading">
   <h2 id="concept-graph-heading">Concept graph</h2>
-  <link rel="stylesheet" href="{% static 'portal/ontology-explorer.css' %}">
+  <link rel="stylesheet" href="{% portal_static 'portal/ontology-explorer.css' %}">
   {{ graph_data|json_script:"ontology-graph-data" }}
   <div id="ontology-explorer" data-content-url="{% url 'source_list' tenant.slug %}"><p>Loading graph…</p><noscript>Enable JavaScript to explore the graph. All terms are listed below.</noscript></div>
-  <script defer src="{% static 'portal/ontology-explorer.js' %}"></script>
+  <script defer src="{% portal_static 'portal/ontology-explorer.js' %}"></script>
 </section>
 {% endif %}
 <section class="panel"><h2>Effective vocabulary</h2>
