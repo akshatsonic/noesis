@@ -1,3 +1,5 @@
+import json
+import os
 from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -54,3 +56,61 @@ class MappingReviewTests(TestCase):
         self.client.force_login(get_user_model().objects.create_user('outsider'))
         self.assertEqual(self.client.get(reverse('mapping_queue', args=[self.tenant.slug])).status_code, 404)
         self.assertEqual(self.client.post(self.url, {'action':'approve', 'reason':'Intrusion'}).status_code, 404)
+
+    def extraction_response(self, claim):
+        class Response:
+            def __init__(self, value):
+                self.value = value
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, limit):
+                return json.dumps(self.value).encode()
+        return [Response({'model_info': {'general.architecture': 'gemma2'}}),
+                Response({'message': {'content': json.dumps({'claims': [claim]})}})]
+
+    def sentence_claim(self):
+        return {'subject': 'Atlas', 'predicate': str(EX.dependsOn), 'object': 'Search',
+                'object_is_literal': False, 'evidence': 'Atlas depends on Search.',
+                'start': 0, 'end': 24, 'confidence': .9}
+
+    def test_model_sentence_extraction_proposes_but_does_not_publish(self):
+        self.proposal.delete()
+        with patch('portal.extraction.urllib.request.build_opener') as build:
+            build.return_value.open.side_effect = self.extraction_response(self.sentence_claim())
+            response = self.client.post(reverse('extract_source', args=[self.tenant.slug, self.source.pk]))
+        self.assertEqual(response.status_code, 302)
+        queue = self.client.get(reverse('mapping_queue', args=[self.tenant.slug]))
+        self.assertContains(queue, 'Atlas depends on Search.')
+        self.assertContains(queue, 'pending')
+        self.assertEqual(GraphStore().all_claims(self.tenant), [])
+
+    def test_model_unknown_predicate_cannot_create_a_proposal(self):
+        self.proposal.delete()
+        claim = {**self.sentence_claim(), 'predicate': 'https://example.com/invented'}
+        with patch('portal.extraction.urllib.request.build_opener') as build:
+            build.return_value.open.side_effect = self.extraction_response(claim)
+            response = self.client.post(reverse('extract_source', args=[self.tenant.slug, self.source.pk]))
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(response, 'not allowed by the ontology', status_code=400)
+        self.assertEqual(GraphStore().all_claims(self.tenant), [])
+
+    def test_model_invented_evidence_cannot_create_a_proposal(self):
+        self.proposal.delete()
+        claim = {**self.sentence_claim(), 'evidence': 'Atlas never depends on Search.'}
+        with patch('portal.extraction.urllib.request.build_opener') as build:
+            build.return_value.open.side_effect = self.extraction_response(claim)
+            response = self.client.post(reverse('extract_source', args=[self.tenant.slug, self.source.pk]))
+        self.assertContains(response, 'exactly match', status_code=400)
+        self.assertEqual(GraphStore().all_claims(self.tenant), [])
+
+    def test_remote_extraction_requires_approval_before_sending_source(self):
+        with patch.dict(os.environ, {'NOESIS_EXTRACTION_PROVIDER': 'openai',
+            'NOESIS_EXTRACTION_MODEL': 'example-model', 'NOESIS_EXTRACTION_API_KEY': 'test-key',
+            'NOESIS_EXTRACTION_BASE_URL': 'https://example.com/v1'}), self.settings(
+                NOESIS_PROCESSING_DESTINATIONS={'language': ('Remote extraction', 'https://example.com/v1/chat/completions')}):
+            with patch('portal.extraction.urllib.request.build_opener') as build:
+                response = self.client.post(reverse('extract_source', args=[self.tenant.slug, self.source.pk]))
+        self.assertContains(response, 'not approved', status_code=400)
+        build.assert_not_called()

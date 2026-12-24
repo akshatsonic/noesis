@@ -52,13 +52,13 @@ def _schema(predicates):
 def _request(tenant, messages, schema):
     provider = os.environ.get('NOESIS_EXTRACTION_PROVIDER', 'ollama').lower()
     model = os.environ.get('NOESIS_EXTRACTION_MODEL', 'gemma2:2b')
-    if not model.strip() or ':cloud' in model.lower():
+    if not model.strip() or ':cloud' in model.lower() or '-cloud' in model.lower():
         raise ExtractionError('Choose a local extraction model; cloud-forwarded names are unsupported.')
     if provider == 'ollama':
         base = os.environ.get('NOESIS_EXTRACTION_BASE_URL', 'http://127.0.0.1:11434').rstrip('/')
         url = f'{base}/api/chat'
-        payload = {'model': model, 'messages': messages, 'stream': False,
-                   'format': schema, 'options': {'temperature': 0, 'num_predict': 4096}}
+        payload = {'model': model, 'messages': messages, 'stream': False, 'think': False,
+                   'format': schema, 'options': {'temperature': 0, 'num_predict': 4096, 'num_ctx': 8192}}
     elif provider in ('openai', 'openai-compatible'):
         base = os.environ.get('NOESIS_EXTRACTION_BASE_URL', 'https://api.openai.com/v1').rstrip('/')
         url = f'{base}/chat/completions'
@@ -91,8 +91,22 @@ def _request(tenant, messages, schema):
         except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError) as exc:
             raise ExtractionError('Extraction failed. Check model, endpoint and provider response.') from exc
 
+    local = provider == 'ollama' and _local_url(url)
+    if local:
+        # Local Ollama can proxy cloud model aliases. Inspect model metadata
+        # before sending any tenant content; this probe includes only its name.
+        probe = urllib.request.Request(f'{base}/api/show',
+            data=json.dumps({'model': model}).encode(), headers={'Content-Type': 'application/json'})
+        try:
+            with urllib.request.build_opener(_NoRedirect()).open(probe, timeout=30) as response:
+                info = json.loads(response.read(2_000_001))
+        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+            raise ExtractionError('Cannot verify the local extraction model. Install it before extracting.') from exc
+        if (not isinstance(info, dict) or info.get('remote_host') or info.get('remote_model')
+                or not info.get('model_info')):
+            raise ExtractionError('The extraction model must be locally installed, without cloud forwarding.')
     data = json.dumps(payload).encode()
-    result = send(url, data) if provider == 'ollama' and _local_url(url) else send_source_content(
+    result = send(url, data) if local else send_source_content(
         tenant, 'language', data, url, send)
     return result, model
 
