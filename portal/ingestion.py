@@ -5,7 +5,7 @@ import math
 import os
 import urllib.error
 import urllib.request
-from dataclasses import replace
+from dataclasses import asdict, replace
 from urllib.parse import quote
 
 from django.db import transaction
@@ -144,7 +144,7 @@ def ingest(tenant, ontology_version, item, *, connector_key='legacy', source_key
                      f'{quote(item.source_id, safe="")}')
     chunks = tuple(item.chunks) or tuple(
         ContentChunk(str(number), line, f'{item.canonical_url}#L{number}')
-        for number, line in enumerate(item.content.splitlines(), start=1)
+        for number, line in enumerate(item.content.splitlines(), start=1) if line.strip()
     )
     evidence = []
     line_number = 0
@@ -187,7 +187,7 @@ def ingest(tenant, ontology_version, item, *, connector_key='legacy', source_key
             defaults={'title': item.title, 'content': item.content,
                       'canonical_url': item.canonical_url, 'ontology_version': ontology_version,
                       'connector_key': connector_key, 'source_key': source_key,
-                      'metadata': dict(item.metadata),
+                      'metadata': {**dict(item.metadata), '_chunks': [asdict(chunk) for chunk in chunks]},
                       'attachments': [attachment.__dict__ for attachment in item.attachments],
                       'parent_source_id': item.parent_source_id},
         )

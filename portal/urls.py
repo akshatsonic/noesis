@@ -1,9 +1,12 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
 
-from . import views, review_views, search_views
+from . import views, review_views, search_views, mapping_views
 
 urlpatterns = [
+    path('t/<slug:slug>/mappings/', mapping_views.mapping_queue, name='mapping_queue'),
+    path('t/<slug:slug>/mappings/<int:proposal_id>/review/', mapping_views.mapping_action, name='mapping_action'),
+    path('t/<slug:slug>/content/<int:item_id>/extract/', mapping_views.extract_source, name='extract_source'),
     path('t/<slug:slug>/review/', review_views.review_queue, name='review_queue'),
     path('t/<slug:slug>/review/action/', review_views.review_action, name='review_action'),
     path('t/<slug:slug>/search/', search_views.search, name='search'),
