@@ -28,6 +28,8 @@
       <a href="{% url 'ontology' tenant.slug %}" {% if route == 'ontology' %}aria-current="page"{% endif %}>Ontology</a>
       <a href="{% url 'source_list' tenant.slug %}" {% if route == 'source_list' or route == 'source_revision' %}aria-current="page"{% endif %}>Content</a>
       <a href="{% url 'connector_setup' tenant.slug %}" {% if route == 'connector_setup' %}aria-current="page"{% endif %}>Connectors</a>
+      <a href="{% url 'review_queue' tenant.slug %}" {% if route == 'review_queue' %}aria-current="page"{% endif %}>Review claims</a>
+      <a href="{% url 'search' tenant.slug %}" {% if route == 'search' %}aria-current="page"{% endif %}>Search</a>
     </nav>
     {% endwith %}
     {% endif %}

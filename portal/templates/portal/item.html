@@ -16,6 +16,7 @@
 <section class="panel" role="status"><p>Source claims and evidence are temporarily unavailable. Refresh when the graph database is back online.</p></section>
 {% else %}
 <section class="panel"><h2>Source claims and RDF relationships</h2>
+  <p><a href="{% url 'review_queue' tenant.slug %}">Review claims, entity matches, and conflicts</a></p>
   {% for claim in claims %}<article class="claim"><p><strong>{{ claim.statement.subject }}</strong> →
     <code>{{ claim.statement.predicate }}</code> → {{ claim.statement.object }}</p>
     <p>Ontology revision {{ claim.ontology_version.number }} · {{ claim.status }} ·

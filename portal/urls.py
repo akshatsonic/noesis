@@ -1,9 +1,12 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
 
-from . import views
+from . import views, review_views, search_views
 
 urlpatterns = [
+    path('t/<slug:slug>/review/', review_views.review_queue, name='review_queue'),
+    path('t/<slug:slug>/review/action/', review_views.review_action, name='review_action'),
+    path('t/<slug:slug>/search/', search_views.search, name='search'),
     path('', views.index, name='index'),
     path('signup/', views.signup, name='signup'),
     path('login/', auth_views.LoginView.as_view(template_name='portal/login.html'), name='login'),
