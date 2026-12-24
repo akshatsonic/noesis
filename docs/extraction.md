@@ -1,0 +1,18 @@
+# Sentence extraction
+
+Sentence extraction proposes ontology claims with verbatim evidence and chunk character offsets. Proposals require administrator acceptance before they enter graph answers. Confidence is a model estimate and never bypasses review. Undeclared properties, invalid RDF object kinds, unsupported entity names, and nonmatching evidence spans fail extraction without storing partial results.
+
+The default provider is local Ollama, model `gemma2:2b`. Install it with `ollama pull gemma2:2b` before requesting extraction.
+
+| Variable | Default |
+| --- | --- |
+| `NOESIS_EXTRACTION_PROVIDER` | `ollama` |
+| `NOESIS_EXTRACTION_MODEL` | `gemma2:2b` |
+| `NOESIS_EXTRACTION_BASE_URL` | `http://127.0.0.1:11434` for Ollama; `https://api.openai.com/v1` otherwise |
+| `NOESIS_EXTRACTION_API_KEY` | Required for OpenAI compatible providers |
+
+Only Ollama on a numeric loopback address is exempt from tenant destination approval. Other destinations require the exact endpoint URL configured as `NOESIS_LANGUAGE_URL` and approved by the tenant administrator. By default the approval destination tracks the extraction base URL and provider: `/api/chat` for Ollama or `/chat/completions` otherwise. Redirects and cloud-forwarded model names (`:cloud`) are rejected. Use a locally installed model with local Ollama. Extraction is requested explicitly by the calling ingestion or review action; importing the service does not enable automatic extraction.
+
+The service uses [Ollama chat](https://docs.ollama.com/api/chat) with a [structured JSON schema](https://docs.ollama.com/capabilities/structured-outputs). Remote providers must support strict JSON schema response formats. Each chunk is limited to 12000 characters and a call to 200 chunks. Entity names stay source scoped until explicitly linked. Domain and range are supplied as model context; this remains vocabulary-guided extraction rather than OWL reasoning. Source text is treated as untrusted data; extraction has no tools and executes no source code.
+
+Model output can be semantically wrong even when structurally valid. Review the exact quote before acceptance. Negative assertions and claims requiring inference are intentionally excluded.

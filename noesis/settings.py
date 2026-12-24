@@ -144,6 +144,20 @@ NOESIS_PROCESSING_DESTINATIONS['embedding'] = (
     os.environ.get('NOESIS_EMBEDDING_URL', NOESIS_EMBEDDING_DEFAULT_URL),
 )
 
+NOESIS_EXTRACTION_PROVIDER = os.environ.get('NOESIS_EXTRACTION_PROVIDER', 'ollama').lower()
+NOESIS_EXTRACTION_BASE_URL = os.environ.get(
+    'NOESIS_EXTRACTION_BASE_URL',
+    'http://127.0.0.1:11434' if NOESIS_EXTRACTION_PROVIDER == 'ollama'
+    else 'https://api.openai.com/v1',
+).rstrip('/')
+NOESIS_PROCESSING_DESTINATIONS['language'] = (
+    os.environ.get('NOESIS_LANGUAGE_LABEL',
+                   'Local Ollama extraction' if NOESIS_EXTRACTION_PROVIDER == 'ollama'
+                   else 'OpenAI-compatible extraction'),
+    os.environ.get('NOESIS_LANGUAGE_URL', NOESIS_EXTRACTION_BASE_URL + (
+        '/api/chat' if NOESIS_EXTRACTION_PROVIDER == 'ollama' else '/chat/completions')),
+)
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
