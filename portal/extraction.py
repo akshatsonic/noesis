@@ -145,7 +145,13 @@ def extract_proposals(tenant, ontology, item, chunks):
                 'in the source. Datatype property objects must be literal; object properties must not. '
                 'Include exact evidence copied verbatim and its zero-based, end-exclusive character '
                 'offsets within the source. Do not guess, resolve identity across sources, infer negative '
-                'claims, or invent properties. If uncertain, emit no claim. Confidence is a heuristic, '
+                'claims, or invent properties. Match natural language to property labels and comments, '
+                'including camelCase names: when a dependsOn property is declared, the sentence '
+                '"Atlas depends on Search." supports subject Atlas, that property, and object Search. '
+                'The evidence is the whole sentence, start 0, end 24. Produce a proposal for an explicit '
+                'relationship like this even when entity class types are not stated. Do not require '
+                'class assertions before proposing a relationship. Do not copy example names unless '
+                'they occur in the actual source. If uncertain, emit no claim. Confidence is a heuristic, '
                 'not approval. Return {"claims": []} when no supported mapping exists.')},
             {'role': 'user', 'content': json.dumps({'ontology': vocabulary,
                                                    'schema': schema, 'source': chunk.text})},

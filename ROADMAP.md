@@ -98,3 +98,7 @@ The foundation tickets must select and document the application stack, RDF stora
 
 The [glossary](GLOSSARY.md) and [architecture decisions](docs/adr/) are the source of truth for terms and agreed behavior. Each [ticket](docs/tickets/) is sized as a demoable end-to-end slice and lists only its blocking predecessors.
 
+
+## Sentence extraction extension
+
+[20: Map sentences to the customer ontology](docs/tickets/20-map-sentences-to-customer-ontology.md) adds opt-in model extraction and administrator-reviewed publication of grounded claims. CLI `ingest_text --extract` and the source detail extraction action feed **Ontology mappings**. All model claims need approval; model quality remains subject to ticket 18 evaluation.
