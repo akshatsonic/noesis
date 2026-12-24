@@ -88,6 +88,7 @@ class ReviewDecision(models.Model):
     kind = models.CharField(max_length=30)
     source_id = models.CharField(max_length=255, blank=True)
     statement_key = models.CharField(max_length=64, blank=True)
+    statement_data = models.JSONField(default=dict, blank=True)
     subject = models.TextField(blank=True)
     predicate = models.TextField(blank=True)
     object = models.TextField(blank=True)

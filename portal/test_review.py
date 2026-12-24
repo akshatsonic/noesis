@@ -77,3 +77,41 @@ class KnowledgeReviewTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertEqual(self.client.post(self.url, {'kind': 'priority'}).status_code, 400)
         self.assertFalse(ReviewDecision.objects.exists())
+
+    @patch('portal.ingestion.embed')
+    def test_same_name_github_references_require_review_before_linking(self, embed):
+        from .graph import GraphStore, VECTOR_DIMENSION
+        from .ingestion import ingest
+        from .connectors.api import SourceItem
+        from .models import OntologyVersion
+        from .ontology import TEMPLATE
+
+        embed.return_value = [1.0] + [0.0] * (VECTOR_DIMENSION - 1)
+        ontology = OntologyVersion.objects.create(tenant=self.tenant, number=1, name='Products',
+                                                  source='template', rdf_text=TEMPLATE, active=True)
+        for path in ('one.txt', 'two.txt'):
+            ingest(self.tenant, ontology, SourceItem(
+                source_id=f'github:owner/repo:main:{path}', revision='commit1', title=path,
+                content='dependsOn: Search', canonical_url=f'https://github.com/owner/repo/blob/commit1/{path}',
+            ), connector_key='github', source_key='owner/repo:main')
+        claims = GraphStore().all_claims(self.tenant)
+        references = sorted({c.statement.object for c in claims})
+        self.assertEqual(len(references), 2)
+        page = self.client.get(reverse('review_queue', args=['team']))
+        self.assertContains(page, 'Suggestions share a local name')
+        self.assertContains(page, references[0])
+        self.assertContains(page, references[1])
+        response = self.client.post(self.url, {'kind': 'link', 'subject': references[0],
+                                              'object': references[1], 'reason': 'Verified same service'})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(len({c.statement.object for c in effective_claims(self.tenant, claims)}), 1)
+
+    @patch('portal.review_views.tenant_claims')
+    def test_suppression_covers_linked_references_and_survives_missing_original(self, claims):
+        original, alternate = claim(), claim('two', 'urn:other:Search')
+        claims.return_value = [original, alternate]
+        self.client.post(self.url, {'kind': 'link', 'subject': original.statement.object,
+                                   'object': alternate.statement.object, 'reason': 'Verified alias'})
+        self.client.post(self.url, {'kind': 'suppress', 'statement_key': original.statement.key,
+                                   'source_id': 'one', 'reason': 'Invalid across all sources'})
+        self.assertEqual(effective_claims(self.tenant, [alternate]), [])

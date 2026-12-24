@@ -45,7 +45,7 @@ def review_action(request, slug):
                       and c.source_revision.source_id == source_id), None)
         if claim is None:
             return HttpResponseBadRequest('Claim is not available in this tenant. Reload review.')
-        fields.update(statement_key=key, source_id=source_id if kind == 'reject' else '',
+        fields.update(statement_key=key, statement_data=claim.statement.__dict__, source_id=source_id if kind == 'reject' else '',
                       subject=claim.statement.subject, predicate=claim.statement.predicate,
                       object=claim.statement.object)
     elif kind in ('link', 'separate'):

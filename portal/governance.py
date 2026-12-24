@@ -5,6 +5,7 @@ from django.utils.dateparse import parse_datetime
 from django.utils import timezone
 
 from .models import ReviewDecision, SourceRevision
+from .graph import RDFStatement
 
 
 def canonical_entities(decisions):
@@ -39,19 +40,29 @@ def review_rows(tenant, claims):
     canonical = canonical_entities(decisions)
     metadata = {(s.source_id, s.revision): s.metadata for s in
                 SourceRevision.objects.filter(tenant=tenant, deleted=False)}
+    def normalize(statement):
+        return replace(statement, subject=canonical(statement.subject),
+                       object=statement.object if statement.object_is_literal else canonical(statement.object))
+
+    suppressed = set()
+    for decision in decisions:
+        if decision.kind != 'suppress':
+            continue
+        snapshot = decision.statement_data
+        statement = RDFStatement(**snapshot) if snapshot else next(
+            (c.statement for c in claims if c.statement.key == decision.statement_key), None)
+        if statement:
+            suppressed.add(normalize(statement).key)
     rows = []
     for claim in claims:
         statement = claim.statement
-        status = 'active'
+        normalized = normalize(statement)
+        status = 'suppressed' if normalized.key in suppressed else 'active'
         for decision in decisions:
             if decision.statement_key != statement.key:
                 continue
-            if decision.kind == 'suppress' or (
-                decision.kind == 'reject' and decision.source_id == claim.source_revision.source_id
-            ):
-                status = 'suppressed' if decision.kind == 'suppress' else 'rejected'
-        normalized = replace(statement, subject=canonical(statement.subject),
-                             object=statement.object if statement.object_is_literal else canonical(statement.object))
+            if status != 'suppressed' and decision.kind == 'reject' and decision.source_id == claim.source_revision.source_id:
+                status = 'rejected'
         rows.append({'claim': replace(claim, statement=normalized, status=status),
                      'raw_claim': claim, 'statement_key': statement.key, 'status': status})
     conflict_properties = {d.predicate for d in decisions if d.kind == 'conflict_policy'}

@@ -161,7 +161,8 @@ def ingest(tenant, ontology_version, item, *, connector_key='legacy', source_key
                     predicate, obj = RDF.type, term
                 elif kind == OWL.ObjectProperty:
                     predicate = term
-                    obj = URIRef(f'https://noesis.example/entity/{tenant.graph_id}/'
+                    scope = f'{quote(item.source_id, safe="")}/' if connector_key == 'github' else ''
+                    obj = URIRef(f'https://noesis.example/entity/{tenant.graph_id}/{scope}'
                                  f'{quote(value.strip().casefold(), safe="")}')
                 else:
                     predicate, obj = term, Literal(value.strip())
