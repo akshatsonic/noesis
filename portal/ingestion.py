@@ -113,9 +113,12 @@ def vector_search(tenant, query):
 
     store = GraphStore()
     claims = store.all_claims(tenant)
-    allowed = {claim.evidence.anchor for claim in effective_claims(tenant, claims)}
+    # Sentence proposals on one line must retain separate correction identities.
+    def identity(evidence):
+        return evidence.anchor, (evidence.context or {}).get('mapping_proposal')
+    allowed = {identity(claim.evidence) for claim in effective_claims(tenant, claims)}
     return [(score, evidence) for score, evidence in store.vector_search(tenant, embed(query, tenant))
-            if not evidence.mapped or evidence.anchor in allowed]
+            if not evidence.mapped or identity(evidence) in allowed]
 
 
 def graph_search(tenant, predicate):
