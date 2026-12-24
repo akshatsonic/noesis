@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** implemented and merged
 
-- [ ] An administrator can create or enter a tenant and reach a tenant-scoped portal.
-- [ ] Processing destinations are visible and require tenant approval before source content is sent.
-- [ ] Tenant data is isolated; every administrator in a tenant can inspect its ingested content.
-- [ ] A fresh contributor can start the application using documented instructions.
+- [x] An administrator can create or enter a tenant and reach a tenant-scoped portal.
+- [x] Processing destinations are visible and require tenant approval before source content is sent.
+- [x] Tenant data is isolated; every administrator in a tenant can inspect its ingested content.
+- [x] A fresh contributor can start the application using documented instructions.
 

@@ -4,7 +4,7 @@
 
 **Blocked by:** 03: Index one example source end to end.
 
-**Status:** implemented on `feat/public-connector-interface`
+**Status:** implemented and merged
 
 - [x] The public contract covers discovery, stable identity, revisions, cursors, deletions, links, attachments, and normalized content.
 - [x] A contributor guide and conformance checks exercise a new connector from setup through inspection.

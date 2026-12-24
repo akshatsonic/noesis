@@ -4,6 +4,8 @@ Noesis builds a tenant-owned knowledge graph from GitHub, Slack, and Confluence.
 
 ## Delivery order
 
+**Completed:** Tickets 01–04 are implemented and merged across [PR #20](https://github.com/akshatsonic/noesis/pull/20), [PR #21](https://github.com/akshatsonic/noesis/pull/21), and [PR #24](https://github.com/akshatsonic/noesis/pull/24). This includes the tenant admin portal and approvals, ontology upload and modelling, the end-to-end example source path, and the public connector interface. The remaining tickets are still planned.
+
 ### 1. Establish one complete path
 
 - [01 Tenant admin portal and model processing approvals](docs/tickets/01-tenant-admin-portal-and-model-processing-approvals.md)
