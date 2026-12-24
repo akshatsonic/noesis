@@ -386,6 +386,31 @@ class GraphStore:
             return [_claim_from_row(row) for row in session.run(
                 query, tenant_key=str(tenant.graph_id), predicate=predicate)]
 
+    def all_claims(self, tenant):
+        """Current source claims for a tenant, retaining all evidence for review."""
+        query = f'''MATCH (r:SourceRevision {{tenant_key: $tenant_key}})-[:HAS_CLAIM]->(c:Claim)
+            MATCH (c)-[:ASSERTS]->(st:Statement)
+            MATCH (c)-[:SUPPORTED_BY]->(e:Evidence)
+            MATCH (c)-[:MAPPED_UNDER]->(o:OntologyVersion)
+            WHERE r.deleted = false AND e.active = true
+            RETURN {CLAIM_FIELDS} ORDER BY r.source_id, e.line_number'''
+        with _driver() as driver, driver.session() as session:
+            return [_claim_from_row(row) for row in session.run(
+                query, tenant_key=str(tenant.graph_id))]
+
+    def text_search(self, tenant, terms, limit=20):
+        """Find current evidence using bound literal search terms."""
+        query = '''MATCH (e:Evidence {tenant_key: $tenant_key})
+            WHERE e.active = true AND any(term IN $terms WHERE toLower(e.text) CONTAINS term)
+            RETURN e.line_number AS line_number, e.text AS text, e.anchor AS anchor,
+                   e.mapped AS mapped, e.context_json AS context_json, e.chunk_key AS chunk_key
+            ORDER BY e.anchor LIMIT $limit'''
+        with _driver() as driver, driver.session() as session:
+            return [EvidenceView(row['line_number'], row['text'], row['anchor'], row['mapped'],
+                                 json.loads(row['context_json'] or '{}'), row['chunk_key'] or '')
+                    for row in session.run(query, tenant_key=str(tenant.graph_id),
+                                           terms=sorted(terms), limit=limit)]
+
     def vector_search(self, tenant, query_vector, limit=10):
         # The index is global. Fetch its full local capacity before tenant filtering.
         query = '''CALL vector_search.search('evidence_embedding', 10000, $embedding)

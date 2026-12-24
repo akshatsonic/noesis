@@ -1,0 +1,23 @@
+{% extends 'portal/base.html' %}
+{% block title %}Search · {{ tenant.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / Search</p>
+<h1>Ask your knowledge graph</h1><p>Search source evidence and connected claims. Available to tenant administrators.</p></div>
+<section class="panel"><form method="get"><label for="question">Product question</label>
+<input id="question" name="q" value="{{ question }}" maxlength="1000" required placeholder="What does Atlas depend on?">
+<button type="submit">Search</button></form></section>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if result %}
+{% if result.vector_warning %}<p role="status">{{ result.vector_warning }}</p>{% endif %}
+<section class="panel"><h2>Grounded answer</h2>
+<p>Source assertions and related graph evidence are quoted below. Review the citations to assess their context.</p>
+{% if result.abstained %}<p>I do not have sufficient resolved evidence to answer this question.</p>{% endif %}
+{% for claim in result.claims %}<article class="claim"><p><strong>{{ claim.statement.subject }}</strong> → <code>{{ claim.statement.predicate }}</code> → {{ claim.statement.object }}</p>
+<blockquote>{{ claim.evidence.text }}</blockquote>
+<p>{{ claim.status }} · Ontology {{ claim.ontology_version.number }} · <a href="{{ claim.evidence.anchor }}" rel="noopener noreferrer">Evidence {{ forloop.counter }}</a> · <a href="{{ claim.source_revision.canonical_url }}" rel="noopener noreferrer">Original source</a> · Revision {{ claim.source_revision.revision }}</p></article>{% endfor %}
+{% for evidence in result.passages %}<article class="claim"><p>Unmapped source passage; no ontology assertion inferred.</p><blockquote>{{ evidence.text }}</blockquote><a href="{{ evidence.anchor }}" rel="noopener noreferrer">Source evidence</a></article>{% endfor %}
+</section>
+{% if result.unresolved %}<section class="panel"><h2>Unresolved evidence</h2><p>These source claims conflict. Search has abstained from choosing between them.</p>
+{% for claim in result.unresolved %}<p>{{ claim.evidence.text }} · <a href="{{ claim.evidence.anchor }}">Inspect evidence</a></p>{% endfor %}</section>{% endif %}
+{% endif %}
+{% endblock %}
