@@ -48,7 +48,7 @@ class ConnectorRegistryTests(SimpleTestCase):
             PortalConfig('portal', __import__('portal')).ready()
             self.assertTrue(isolated.contains('release-bulletin', load=False))
             with self.assertLogs('portal.connectors.api', level='ERROR'):
-                self.assertEqual([connector.key for connector in isolated.all()], ['release-bulletin'])
+                self.assertEqual([connector.key for connector in isolated.all()], ['github', 'release-bulletin'])
         self.assertIn('broken', isolated.load_errors()[0])
         self.assertNotIn('secret=', isolated.load_errors()[0])
 

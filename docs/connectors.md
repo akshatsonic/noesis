@@ -67,3 +67,27 @@ python manage.py test portal.test_connectors
 ```
 
 The conformance suite covers portal discovery through inspection, repeated sync, revision replacement, reconciliation deletion, cursor preservation on failure, tenant isolation, section anchors, attachment metadata and Memgraph graph/vector visibility.
+
+## GitHub current code
+
+Select **GitHub code** in the connector portal and fill in the repository (`owner/repository`)
+and branch fields, then discover and install the selected source. Alternatively use JSON:
+
+```json
+{"repository":"octocat/Hello-World","branch":"master"}
+```
+
+Private repositories require a server environment variable named `NOESIS_GITHUB_TOKEN`
+(or a name beginning with that prefix) containing a GitHub token with Contents read
+permission. Add `"token_env":"NOESIS_GITHUB_TOKEN"` to configuration or fill in the
+server token variable field. Tokens stay on the server and are never put in item metadata.
+Use a distinct variable per tenant when tenants require different credentials.
+
+Each scan resolves the selected branch once, reads the immutable commit tree and
+indexes UTF-8 text files up to 1 MB. Binary/empty/oversized files, symlinks and submodules
+are skipped; skipped text/blob paths appear in the saved cursor. Every evidence line
+links to its exact line at the pinned commit and carries repository, branch, path and
+commit metadata. An unchanged head produces no changes. A changed head replaces current
+file evidence and a complete tree reconciles removals. Truncated trees fail without
+advancing the cursor or inferring deletions. Sync is administrator initiated with **Sync now**;
+commit history and scheduled/webhook synchronization are future slices.

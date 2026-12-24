@@ -262,6 +262,13 @@ def connectors(request, slug):
         source_key = request.POST.get('source_key', '').strip()
         try:
             config = json.loads(config_text)
+            if connector_key == 'github' and request.POST.get('github_repository', '').strip():
+                config = {'repository': request.POST['github_repository'].strip(),
+                          'branch': request.POST.get('github_branch', '').strip()}
+                token_env = request.POST.get('github_token_env', '').strip()
+                if token_env:
+                    config['token_env'] = token_env
+                config_text = json.dumps(config, indent=2)
             if not isinstance(config, dict):
                 raise ConnectorError('Connector configuration must be a JSON object.')
             connector = registry.get(connector_key)
