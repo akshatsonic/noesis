@@ -55,6 +55,17 @@ The ontology explorer ships with compiled assets served by Django. After editing
 
 ## Verify
 
+### Ingest text from the CLI
+
+With a tenant and active ontology, index sentences as searchable evidence:
+
+```sh
+.venv/bin/python manage.py ingest_text OS --source-id cli:note-1 --text 'Atlas depends on the Search service.'
+.venv/bin/python manage.py ingest_text OS --source-id cli:note-2 < notes.txt
+```
+
+Replace `OS` with your tenant slug. Reusing a source ID replaces its previous content; unchanged text has the same revision. Add `--url https://...` when the text has an original source. Plain sentences remain unmapped evidence; use ontology lines such as `dependsOn: Search` to produce graph claims. The command prints a portal inspection link; search is available in the tenant sidebar.
+
 ```sh
 docker compose --profile test up -d --wait
 python manage.py check
