@@ -53,3 +53,79 @@ class GitHubConnectorTests(SimpleTestCase):
         with patch.dict('os.environ', {'OTHER_SECRET': 'private'}):
             with self.assertRaises(ConnectorError):
                 self.connector.discover_sources({**self.config, 'token_env': 'OTHER_SECRET'})
+
+
+class GitHubCredentialPolicyTests(SimpleTestCase):
+    def test_install_denies_another_tenants_token_before_discovery(self):
+        from types import SimpleNamespace
+        from portal.connectors.sync import install_source
+        config = {'repository': 'example/code', 'branch': 'main', 'token_env': 'NOESIS_GITHUB_TOKEN_OTHER'}
+        with patch.dict('os.environ', {'NOESIS_GITHUB_TENANT_TOKENS': '{"other":["NOESIS_GITHUB_TOKEN_OTHER"]}'}), patch.object(GitHubConnector, 'discover_sources') as discover:
+            with self.assertRaisesMessage(ConnectorError, 'not assigned'):
+                install_source(SimpleNamespace(slug='acme'), 'github', config, 'example/code@main')
+        discover.assert_not_called()
+
+    def test_sync_rechecks_revoked_credential_before_source_access(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from portal.connectors.sync import sync_source
+        from portal.connectors.api import ConnectorSyncError
+        installation = SimpleNamespace(tenant=SimpleNamespace(slug='acme'), connector_key='github',
+            config={'token_env': 'NOESIS_GITHUB_TOKEN_ACME'}, save=Mock(), last_error='')
+        with patch.dict('os.environ', {'NOESIS_GITHUB_TENANT_TOKENS': '{}'}), patch.object(GitHubConnector, 'discover_sources') as discover:
+            with self.assertRaisesMessage(ConnectorSyncError, 'not assigned'):
+                sync_source(installation)
+        discover.assert_not_called()
+
+    def test_assigned_token_and_public_access_are_allowed(self):
+        from types import SimpleNamespace
+        from portal.connectors.sync import validate_tenant_credentials
+        with patch.dict('os.environ', {'NOESIS_GITHUB_TENANT_TOKENS': '{"acme":["NOESIS_GITHUB_TOKEN_ACME"]}'}):
+            validate_tenant_credentials(SimpleNamespace(slug='acme'), 'github', {'token_env': 'NOESIS_GITHUB_TOKEN_ACME'})
+            validate_tenant_credentials(SimpleNamespace(slug='other'), 'github', {})
+
+
+from django.test import TestCase
+from django.contrib.auth import get_user_model
+from django.urls import reverse
+from portal.graph import VECTOR_DIMENSION
+from portal.models import Membership, OntologyVersion, Tenant
+from portal.ontology import TEMPLATE
+
+
+class GitHubProductFlowTests(TestCase):
+    def test_install_inspect_search_and_correct_github_claim(self):
+        tenant = Tenant.objects.create(name='Code team', slug='code-team')
+        user = get_user_model().objects.create_user('code-admin')
+        Membership.objects.create(tenant=tenant, user=user)
+        OntologyVersion.objects.create(tenant=tenant, number=1, name='Products',
+                                       source='template', rdf_text=TEMPLATE, active=True)
+        self.client.force_login(user)
+        setup_url = reverse('connector_setup', args=[tenant.slug])
+        config = {'connector_key': 'github', 'github_repository': 'example/code',
+                  'github_branch': 'feature/search', 'config_json': '{}'}
+        discovery = self.client.post(setup_url, config)
+        self.assertContains(discovery, 'example/code@feature/search')
+        with patch.object(GitHubConnector, '_get', side_effect=GitHubConnectorTests().response), patch(
+                'portal.ingestion.embed', return_value=[1.0] + [0.0] * (VECTOR_DIMENSION - 1)):
+            installed = self.client.post(setup_url, {**config, 'source_key': 'example/code@feature/search'})
+        self.assertRedirects(installed, setup_url)
+        content = self.client.get(reverse('source_list', args=[tenant.slug]))
+        self.assertContains(content, 'src/app.py')
+        search_url = reverse('search', args=[tenant.slug])
+        with patch('portal.search.vector_search', side_effect=RuntimeError('offline')):
+            answer = self.client.get(search_url, {'q': 'Search'})
+        self.assertContains(answer, 'name: Search')
+        self.assertContains(answer, 'blob/commit-1/src/app.py#L2')
+        review = self.client.get(reverse('review_queue', args=[tenant.slug]))
+        row = next(row for row in review.context['rows'] if row['raw_claim'].evidence.text == 'name: Search')
+        rejected = self.client.post(reverse('review_action', args=[tenant.slug]), {
+            'kind': 'reject', 'statement_key': row['statement_key'],
+            'source_id': row['raw_claim'].source_revision.source_id,
+            'reason': 'Incorrect product name',
+        })
+        self.assertEqual(rejected.status_code, 302)
+        with patch('portal.search.vector_search', side_effect=RuntimeError('offline')):
+            answer = self.client.get(search_url, {'q': 'Search'})
+        self.assertNotContains(answer, 'name: Search')
+        self.assertContains(answer, 'I do not have sufficient resolved evidence')

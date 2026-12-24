@@ -81,7 +81,16 @@ Private repositories require a server environment variable named `NOESIS_GITHUB_
 (or a name beginning with that prefix) containing a GitHub token with Contents read
 permission. Add `"token_env":"NOESIS_GITHUB_TOKEN"` to configuration or fill in the
 server token variable field. Tokens stay on the server and are never put in item metadata.
-Use a distinct variable per tenant when tenants require different credentials.
+Server operators must explicitly assign allowed token variables per tenant slug using
+`NOESIS_GITHUB_TENANT_TOKENS`, for example:
+
+```sh
+export NOESIS_GITHUB_TENANT_TOKENS='{"acme":["NOESIS_GITHUB_TOKEN_ACME"]}'
+```
+
+Without this assignment private token selection is denied. The portal checks before
+discovery, installation and every sync, so removing an assignment revokes future
+source access. Use distinct tokens per tenant. Public unauthenticated access needs no assignment.
 
 Each scan resolves the selected branch once, reads the immutable commit tree and
 indexes UTF-8 text files up to 1 MB. Binary/empty/oversized files, symlinks and submodules

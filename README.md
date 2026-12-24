@@ -71,3 +71,17 @@ This slice uses Django 5.2 LTS, server-rendered templates, SQLite for portal adm
 Tenant membership is checked on every tenant route. `SourceRevision` carries a tenant foreign key, a stable source ID, and a revision ID for portal navigation. Memgraph holds the source, evidence, RDF statements, claims, ontology IRIs, and model-generated vectors. `DestinationApproval` records tenant, processing type, exact URL, approver, and time. Embedding requests pass through `portal.processing.send_source_content` and fail before transmission when the destination is not approved. OWL semantics are recorded in [ADR 0013](docs/adr/0013-use-a-restricted-owl-vocabulary.md); the RDF-to-property-graph mapping and embedding configuration are in [ADR 0015](docs/adr/0015-use-memgraph-for-graph-and-vector-persistence.md).
 
 The default secret key and `NOESIS_DEBUG=1` are only for local development. Before deployment, set `NOESIS_SECRET_KEY`, `NOESIS_DEBUG=0`, and `NOESIS_ALLOWED_HOSTS`, and run Django's deployment checks. The local SQLite file is ignored by Git.
+
+### Private GitHub credentials
+
+Set a server environment variable such as `NOESIS_GITHUB_TOKEN_ACME` to a GitHub
+token with Contents read permission, then assign it to the tenant slug:
+
+```sh
+export NOESIS_GITHUB_TENANT_TOKENS='{"acme":["NOESIS_GITHUB_TOKEN_ACME"]}'
+```
+
+In connector setup select GitHub, enter repository and branch, and use
+`NOESIS_GITHUB_TOKEN_ACME` as the server token variable. Unassigned credentials
+are denied during discovery, installation and sync. Public repositories can use
+unauthenticated access without a token. See [connector setup](docs/connectors.md).

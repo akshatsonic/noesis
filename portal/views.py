@@ -17,7 +17,7 @@ from .ontology import OntologyError, TEMPLATE, describe, describe_graph, parse_o
 from .ingestion import EXAMPLE_CONTENT, example_item, ingest
 from .graph import GraphStore
 from .connectors.api import ConnectorError, registry
-from .connectors.sync import install_source, sync_source
+from .connectors.sync import install_source, sync_source, validate_tenant_credentials
 import json
 import logging
 
@@ -271,6 +271,7 @@ def connectors(request, slug):
                 config_text = json.dumps(config, indent=2)
             if not isinstance(config, dict):
                 raise ConnectorError('Connector configuration must be a JSON object.')
+            validate_tenant_credentials(tenant, connector_key, config)
             connector = registry.get(connector_key)
             try:
                 discovered = connector.discover_sources(config)

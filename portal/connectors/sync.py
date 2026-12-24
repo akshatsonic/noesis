@@ -3,6 +3,8 @@
 from dataclasses import replace
 from urllib.parse import quote, unquote
 import logging
+import json
+import os
 
 from django.utils import timezone
 
@@ -20,7 +22,21 @@ class SafeSyncError(ConnectorError):
     """A platform-authored sync message that is safe to show to administrators."""
 
 
+def validate_tenant_credentials(tenant, connector_key, config):
+    """Only server-assigned GitHub credentials may be selected by a tenant."""
+    if connector_key != 'github' or not config.get('token_env'):
+        return
+    try:
+        assignments = json.loads(os.environ.get('NOESIS_GITHUB_TENANT_TOKENS', '{}'))
+        allowed = assignments.get(tenant.slug, []) if isinstance(assignments, dict) else []
+    except (TypeError, ValueError):
+        allowed = []
+    if not isinstance(allowed, list) or config['token_env'] not in allowed:
+        raise SafeSyncError('This GitHub credential is not assigned to this tenant. Contact the server administrator.')
+
+
 def install_source(tenant, connector_key, config, source_key):
+    validate_tenant_credentials(tenant, connector_key, config)
     connector = registry.get(connector_key)
     try:
         sources = connector.discover_sources(config)
@@ -51,6 +67,7 @@ def _qualified_id(connector_key, source_key, source_id):
 
 def sync_source(installation):
     try:
+        validate_tenant_credentials(installation.tenant, installation.connector_key, installation.config)
         connector = registry.get(installation.connector_key)
         ontology = OntologyVersion.objects.filter(tenant=installation.tenant, active=True).first()
         if ontology is None:
