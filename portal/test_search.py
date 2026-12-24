@@ -41,6 +41,9 @@ class SearchTests(TestCase):
         self.add_source('product.txt', 'name: Atlas\nname: Borealis\ndependsOn: SecretService')
         from .graph import GraphStore
         claims = GraphStore().all_claims(self.tenant)
+        ReviewDecision.objects.create(tenant=self.tenant, kind='conflict_policy',
+            predicate=next(c.statement.predicate for c in claims if 'name: Atlas' == c.evidence.text),
+            reason='Product names must be single valued', created_by=self.user)
         secret = next(c for c in claims if 'SecretService' in c.evidence.text)
         ReviewDecision.objects.create(tenant=self.tenant, kind='reject',
             source_id=secret.source_revision.source_id, statement_key=secret.statement.key,
