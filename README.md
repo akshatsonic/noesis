@@ -66,6 +66,18 @@ With a tenant and active ontology, index sentences as searchable evidence:
 
 Replace `OS` with your tenant slug. Reusing a source ID replaces its previous content; unchanged text has the same revision. Add `--url https://...` when the text has an original source. Plain sentences remain unmapped evidence; use ontology lines such as `dependsOn: Search` to produce graph claims. The command prints a portal inspection link; search is available in the tenant sidebar.
 
+To propose ontology mappings from ordinary sentences, start Ollama with an installed language model and use:
+
+```sh
+ollama pull gemma2:2b
+.venv/bin/python manage.py ingest_text OS --source-id cli:atlas-sentences --extract \
+  --text 'Atlas depends on the Search service.'
+```
+
+Open **Ontology mappings**, inspect each proposed relationship and its quoted evidence, then approve or reject it with a reason. All proposals require approval; model confidence is advisory. Existing content has a **Propose ontology mappings** action on its detail page. Approved claims enter the graph and use the same corrections, entity matching, conflict rules, and search as structured claims.
+
+Extraction is optional. Set `NOESIS_EXTRACTION_ENABLED=true` to request it on every ingestion, or use `--extract` for individual CLI calls. Model and remote provider configuration are documented in [sentence extraction](docs/extraction.md). Invalid model output fails explicitly; source evidence may already have been indexed, so correct the configuration and retry extraction.
+
 ```sh
 docker compose --profile test up -d --wait
 python manage.py check
