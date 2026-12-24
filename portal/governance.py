@@ -1,0 +1,98 @@
+"""Durable review overlay. Raw claims are retained for inspection and audit."""
+from dataclasses import replace
+from urllib.parse import unquote
+
+from .models import ReviewDecision, SourceRevision
+
+
+def canonical_entities(decisions):
+    parents = {}
+
+    def root(value):
+        while value in parents:
+            value = parents[value]
+        return value
+
+    # Latest decision for a pair wins. Separate decisions revoke a previous link.
+    pairs = {}
+    for decision in decisions:
+        if decision.kind in ('link', 'separate'):
+            pairs[tuple(sorted((decision.subject, decision.object)))] = decision.kind
+    blocked = {pair for pair, kind in pairs.items() if kind == 'separate'}
+    for (left, right), kind in pairs.items():
+        if kind != 'link':
+            continue
+        a, b = root(left), root(right)
+        if a == b:
+            continue
+        # Do not permit a transitive merge to override an explicit separation.
+        if any({root(x), root(y)} == {a, b} for x, y in blocked):
+            continue
+        parents[max(a, b)] = min(a, b)
+    return root
+
+
+def review_rows(tenant, claims):
+    decisions = list(ReviewDecision.objects.filter(tenant=tenant).order_by('pk'))
+    canonical = canonical_entities(decisions)
+    metadata = {(s.source_id, s.revision): s.metadata for s in
+                SourceRevision.objects.filter(tenant=tenant, deleted=False)}
+    rows = []
+    for claim in claims:
+        statement = claim.statement
+        status = 'active'
+        for decision in decisions:
+            if decision.statement_key != statement.key:
+                continue
+            if decision.kind == 'suppress' or (
+                decision.kind == 'reject' and decision.source_id == claim.source_revision.source_id
+            ):
+                status = 'suppressed' if decision.kind == 'suppress' else 'rejected'
+        normalized = replace(statement, subject=canonical(statement.subject),
+                             object=statement.object if statement.object_is_literal else canonical(statement.object))
+        rows.append({'claim': replace(claim, statement=normalized, status=status),
+                     'raw_claim': claim, 'statement_key': statement.key, 'status': status})
+    groups = {}
+    for row in rows:
+        if row['status'] != 'active':
+            continue
+        claim = row['claim']
+        groups.setdefault((claim.statement.subject, claim.statement.predicate), []).append(row)
+    for group in groups.values():
+        if len({(r['claim'].statement.object, r['claim'].statement.object_kind,
+                 r['claim'].statement.datatype_iri, r['claim'].statement.language) for r in group}) < 2:
+            continue
+        scored = []
+        for row in group:
+            claim = row['claim']
+            meta = metadata.get((claim.source_revision.source_id, claim.source_revision.revision), {})
+            rules = [d for d in decisions if d.kind == 'priority'
+                     and (not d.predicate or d.predicate == claim.statement.predicate)
+                     and (not d.source_id or d.source_id == claim.source_revision.source_id)
+                     and (not d.environment or d.environment == meta.get('environment'))
+                     and (not d.effective_after or str(meta.get('timestamp', '')) >= d.effective_after.isoformat())]
+            scored.append((rules[-1].priority if rules else 0, row))
+        maximum = max(score for score, _ in scored)
+        winners = {r['claim'].statement.object for score, r in scored if score == maximum}
+        for score, row in scored:
+            row['status'] = 'unresolved' if len(winners) != 1 else ('preferred' if score == maximum else 'conflicting')
+            row['claim'] = replace(row['claim'], status=row['status'])
+    return rows
+
+
+def effective_claims(tenant, claims, include_excluded=False):
+    rows = review_rows(tenant, claims)
+    return [row['claim'] for row in rows if include_excluded or row['status'] in ('active', 'preferred')]
+
+
+def entity_candidates(claims):
+    """Same local name is only a review suggestion, never an automatic merge."""
+    groups = {}
+    for claim in claims:
+        for value, kind in ((claim.statement.subject, claim.statement.subject_kind),
+                            (claim.statement.object, claim.statement.object_kind)):
+            if kind != 'iri':
+                continue
+            name = unquote(value.rsplit('#', 1)[-1].rstrip('/').rsplit('/', 1)[-1]).casefold()
+            groups.setdefault(name, {}).setdefault(value, claim)
+    return [list(values.items()) for values in groups.values() if len(values) > 1]

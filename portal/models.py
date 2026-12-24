@@ -79,3 +79,21 @@ class OntologyVersion(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['tenant', 'number'], name='unique_ontology_version')]
+
+
+class ReviewDecision(models.Model):
+    """Append-only, tenant-owned human decisions independent of graph generations."""
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
+    kind = models.CharField(max_length=30)
+    source_id = models.CharField(max_length=255, blank=True)
+    statement_key = models.CharField(max_length=64, blank=True)
+    subject = models.TextField(blank=True)
+    predicate = models.TextField(blank=True)
+    object = models.TextField(blank=True)
+    environment = models.CharField(max_length=120, blank=True)
+    effective_after = models.DateTimeField(null=True, blank=True)
+    priority = models.IntegerField(default=0)
+    reason = models.TextField()
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)

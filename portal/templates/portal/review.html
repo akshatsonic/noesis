@@ -1,0 +1,19 @@
+{% extends 'portal/base.html' %}
+{% block title %}Knowledge review{% endblock %}
+{% block content %}
+<div class="page-head"><p><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / Knowledge review</p><h1>Review knowledge</h1><p>Decisions are audited and survive ingestion retries. Claims and original evidence remain inspectable.</p></div>
+{% if graph_unavailable %}<p role="status">Graph unavailable. Try again when it is online.</p>{% endif %}
+<section class="panel"><h2>Claims and conflicts</h2>
+<p>Different values for a subject and property are shown as potential conflicts. Equal source priority leaves them unresolved.</p>
+{% for row in rows %}<article class="claim">
+<p>{{ row.claim.statement.subject }} → {{ row.claim.statement.predicate }} → {{ row.claim.statement.object }} · <strong>{{ row.status }}</strong></p>
+<p>Source {{ row.claim.source_revision.source_id }} · revision {{ row.claim.source_revision.revision }} · <a href="{{ row.claim.evidence.anchor }}">{{ row.claim.evidence.text }}</a></p>
+<form method="post" action="{% url 'review_action' tenant.slug %}">{% csrf_token %}<input type="hidden" name="statement_key" value="{{ row.statement_key }}"><input type="hidden" name="source_id" value="{{ row.claim.source_revision.source_id }}"><label>Action <select name="kind"><option value="reject">Reject this source claim</option><option value="suppress">Suppress relationship across all sources</option></select></label><label>Reason <input name="reason" required></label><button>Record correction</button></form></article>
+{% empty %}<p>No claims to review.</p>{% endfor %}</section>
+<section class="panel"><h2>Entity matches</h2><p>Suggestions share a local name. Review their evidence before linking. Unreviewed references stay separate.</p>
+{% for group in candidates %}<article>{% for entity, claim in group %}<p><code>{{ entity }}</code> · <a href="{{ claim.evidence.anchor }}">{{ claim.evidence.text }}</a></p>{% endfor %}</article>{% empty %}<p>No same-name suggestions.</p>{% endfor %}
+<form method="post" action="{% url 'review_action' tenant.slug %}">{% csrf_token %}<label>First entity IRI <input name="subject" required></label><label>Second entity IRI <input name="object" required></label><label>Decision <select name="kind"><option value="link">Link references</option><option value="separate">Keep separate</option></select></label><label>Reason <input name="reason" required></label><button>Record entity decision</button></form></section>
+<section class="panel"><h2>Source priority rules</h2><p>Higher priority wins. A blank filter matches all claims. Newer matching rules replace earlier rules. Time filters use source metadata timestamps; missing timestamps do not match.</p>
+<form method="post" action="{% url 'review_action' tenant.slug %}">{% csrf_token %}<input type="hidden" name="kind" value="priority"><label>Source ID <input name="source_id"></label><label>Property IRI <input name="predicate"></label><label>Environment <input name="environment"></label><label>Effective after (ISO datetime) <input name="effective_after"></label><label>Priority <input name="priority" type="number" value="1" required></label><label>Reason <input name="reason" required></label><button>Save priority rule</button></form></section>
+<section class="panel"><h2>Audit history</h2>{% for decision in decisions %}<p>{{ decision.created_at }} · {{ decision.created_by }} · {{ decision.kind }} · {{ decision.source_id }} {{ decision.subject }} {{ decision.predicate }} {{ decision.object }} · priority {{ decision.priority }} · {{ decision.reason }}</p>{% empty %}<p>No decisions recorded.</p>{% endfor %}</section>
+{% endblock %}
