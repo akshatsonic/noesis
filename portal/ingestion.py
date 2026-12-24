@@ -127,7 +127,7 @@ def graph_search(tenant, predicate):
             if claim.statement.predicate == predicate]
 
 
-def ingest(tenant, ontology_version, item, *, connector_key='legacy', source_key=''):
+def ingest(tenant, ontology_version, item, *, connector_key='legacy', source_key='', extract=None):
     if ontology_version.tenant_id != tenant.id or not ontology_version.active:
         raise ValueError('An active ontology for this tenant is required.')
     item = replace(item, connector_key=connector_key, source_key=source_key)
@@ -191,4 +191,9 @@ def ingest(tenant, ontology_version, item, *, connector_key='legacy', source_key
                       'attachments': [attachment.__dict__ for attachment in item.attachments],
                       'parent_source_id': item.parent_source_id},
         )
+    if extract is None:
+        extract = os.environ.get('NOESIS_EXTRACTION_ENABLED', '').lower() in ('1', 'true', 'yes')
+    if extract:
+        from .mapping import propose
+        propose(tenant, ontology_version, item, chunks)
     return revision

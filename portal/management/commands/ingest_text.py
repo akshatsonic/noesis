@@ -16,6 +16,8 @@ class Command(BaseCommand):
         parser.add_argument('--text', help='Text to ingest; otherwise read stdin.')
         parser.add_argument('--source-id', default='cli:notes', help='Stable identity; reuse to replace a note.')
         parser.add_argument('--title', default='CLI notes')
+        parser.add_argument('--extract', action='store_true', default=None,
+                            help='Propose ontology claims from sentences using the language model.')
         parser.add_argument('--url', default='http://127.0.0.1:8000/tenants/', help='Canonical source URL.')
 
     def handle(self, *args, **options):
@@ -34,9 +36,11 @@ class Command(BaseCommand):
             item = SourceItem(source_id=options['source_id'],
                 revision=hashlib.sha256(text.encode()).hexdigest(),
                 title=options['title'], content=text, canonical_url=options['url'])
-            row = ingest(tenant, ontology, item, connector_key='cli', source_key='notes')
+            row = ingest(tenant, ontology, item, connector_key='cli', source_key='notes',
+                         extract=options['extract'])
         except Exception as exc:
             raise CommandError(f'Ingestion failed: {exc}') from exc
         self.stdout.write(self.style.SUCCESS(f'Indexed {row.source_id} revision {row.revision}'))
         self.stdout.write(f'Inspect: http://127.0.0.1:8000/t/{tenant.slug}/content/{row.pk}/')
-        self.stdout.write('Sentences are searchable evidence; graph claims require ontology key: value lines.')
+        self.stdout.write(f'Review sentence mappings: http://127.0.0.1:8000/t/{tenant.slug}/mappings/')
+        self.stdout.write('Model proposals require approval before becoming graph claims. Use --extract to propose mappings.')
