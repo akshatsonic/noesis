@@ -35,7 +35,7 @@ def review_action(request, slug):
     tenant = member_tenant(request, slug)
     kind = request.POST.get('kind', '')
     reason = request.POST.get('reason', '').strip()
-    if kind not in ('reject', 'suppress', 'link', 'separate', 'priority') or not reason:
+    if kind not in ('reject', 'suppress', 'link', 'separate', 'priority', 'conflict_policy') or not reason:
         return HttpResponseBadRequest('Choose a review action and supply a reason.')
     fields = {'tenant': tenant, 'kind': kind, 'reason': reason, 'created_by': request.user}
     if kind in ('reject', 'suppress'):
@@ -56,6 +56,11 @@ def review_action(request, slug):
         if left == right or left not in entities or right not in entities:
             return HttpResponseBadRequest('Choose two distinct tenant entity IRIs.')
         fields.update(subject=left, object=right)
+    elif kind == 'conflict_policy':
+        predicate = request.POST.get('predicate', '').strip()
+        if not predicate:
+            return HttpResponseBadRequest('A property IRI is required for conflict policy.')
+        fields['predicate'] = predicate
     else:
         try:
             priority = int(request.POST.get('priority', '0'))

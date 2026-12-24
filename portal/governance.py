@@ -1,6 +1,8 @@
 """Durable review overlay. Raw claims are retained for inspection and audit."""
 from dataclasses import replace
 from urllib.parse import unquote
+from django.utils.dateparse import parse_datetime
+from django.utils import timezone
 
 from .models import ReviewDecision, SourceRevision
 
@@ -52,9 +54,10 @@ def review_rows(tenant, claims):
                              object=statement.object if statement.object_is_literal else canonical(statement.object))
         rows.append({'claim': replace(claim, statement=normalized, status=status),
                      'raw_claim': claim, 'statement_key': statement.key, 'status': status})
+    conflict_properties = {d.predicate for d in decisions if d.kind == 'conflict_policy'}
     groups = {}
     for row in rows:
-        if row['status'] != 'active':
+        if row['status'] != 'active' or row['claim'].statement.predicate not in conflict_properties:
             continue
         claim = row['claim']
         groups.setdefault((claim.statement.subject, claim.statement.predicate), []).append(row)
@@ -70,10 +73,12 @@ def review_rows(tenant, claims):
                      and (not d.predicate or d.predicate == claim.statement.predicate)
                      and (not d.source_id or d.source_id == claim.source_revision.source_id)
                      and (not d.environment or d.environment == meta.get('environment'))
-                     and (not d.effective_after or str(meta.get('timestamp', '')) >= d.effective_after.isoformat())]
+                     and _timestamp_matches(meta.get('timestamp'), d.effective_after)]
             scored.append((rules[-1].priority if rules else 0, row))
         maximum = max(score for score, _ in scored)
-        winners = {r['claim'].statement.object for score, r in scored if score == maximum}
+        winners = {(r['claim'].statement.object, r['claim'].statement.object_kind,
+                    r['claim'].statement.datatype_iri, r['claim'].statement.language)
+                   for score, r in scored if score == maximum}
         for score, row in scored:
             row['status'] = 'unresolved' if len(winners) != 1 else ('preferred' if score == maximum else 'conflicting')
             row['claim'] = replace(row['claim'], status=row['status'])
@@ -96,3 +101,17 @@ def entity_candidates(claims):
             name = unquote(value.rsplit('#', 1)[-1].rstrip('/').rsplit('/', 1)[-1]).casefold()
             groups.setdefault(name, {}).setdefault(value, claim)
     return [list(values.items()) for values in groups.values() if len(values) > 1]
+
+
+def _timestamp_matches(value, after):
+    if after is None:
+        return True
+    try:
+        parsed = parse_datetime(str(value))
+    except (ValueError, TypeError):
+        return False
+    if parsed is None:
+        return False
+    if timezone.is_naive(parsed):
+        parsed = timezone.make_aware(parsed)
+    return parsed >= after
