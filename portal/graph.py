@@ -349,6 +349,11 @@ class GraphStore:
                 evidence_key=source_evidence_key, ontology_key=ontology_key).single()
             if current is None:
                 raise ValueError('This source revision is no longer current; extract again.')
+            tx.run('''MATCH (r:SourceRevision {key:$revision_key})-[:HAS_EVIDENCE]->(e:Evidence)
+                WHERE e.line_number >= $first AND e.line_number <= $last
+                SET e.mapped=true''', revision_key=revision_key,
+                first=proposal.line_number,
+                last=proposal.line_number + proposal.evidence.count('\n')).consume()
             tx.run('''MATCH (r:SourceRevision {key:$revision_key})-[:HAS_EVIDENCE]->(original:Evidence {key:$original_key})
                 SET original.mapped=true
                 MERGE (e:Evidence {key:$evidence_key})
