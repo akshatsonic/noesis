@@ -6,6 +6,19 @@ See the [implementation roadmap](ROADMAP.md), [glossary](GLOSSARY.md), [architec
 
 Contributors can add source integrations through the [public connector interface](docs/connectors.md). The Release bulletin example demonstrates connector discovery, tenant-scoped config, incremental sync, source-specific section chunks, attachment metadata and portal inspection without depending on GitHub, Slack or Confluence.
 
+## GitHub to search skeleton
+
+The portal also supports selected GitHub branch ingestion, durable claim review, and a separate **Search** page for tenant administrators. This is a product skeleton; quantitative retrieval evaluation and access for non-administrators are pending.
+
+1. Create a tenant and activate the provided ontology as above.
+2. Open **Connectors**, enter a GitHub repository (`owner/repository`) and branch, discover it, and install/sync the selected source. For private repositories, configure a server environment variable such as `NOESIS_GITHUB_TOKEN_ACME` and enter its name. Grant the token read access only to the selected repository. See [connector configuration](docs/connectors.md).
+3. Open **Content** and inspect files, commit metadata, source claims, and evidence links pinned to exact GitHub commit lines. The [example code](docs/examples/product_note.py) can be copied into a repository to exercise ontology mapping.
+4. Open **Review claims** to reject an individual source claim or suppress a relationship across sources, with a reason. Review entity references and configure claim priority rules; inspect the audit history and unresolved alternatives.
+5. Ask a question in **Search**, follow its evidence citations, then repeat after a correction or entity decision to inspect the effect. Results present extracted source assertions and relevant code passages. Unsupported or unresolved evidence can cause abstention.
+6. Change a file in the selected GitHub branch and press **Sync**. The connector replaces obsolete derived evidence and reconciles removed files. Repeating sync at the same commit is a no-op.
+
+Code is retained as searchable evidence. Graph extraction currently maps explicit ontology `key: value` lines, including declarations in code documentation; it does not infer arbitrary code semantics. Search combines text/vector matching with a graph expansion and uses reviewed claims. Vector provider failures fall back to claim text matching with a visible notice. GitHub history and automatic background sync, large/binary file parsing, full reindex orchestration, and retrieval quality measurement remain planned.
+
 ## Run locally
 
 Install [Python 3.10+](https://www.python.org/downloads/), [Docker](https://docs.docker.com/get-docker/), and [Ollama](https://ollama.com/download). Memgraph runs in Docker; Ollama runs the local embedding model.
