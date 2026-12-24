@@ -98,3 +98,26 @@ class ReviewDecision(models.Model):
     reason = models.TextField()
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class MappingProposal(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
+    source_revision = models.ForeignKey(SourceRevision, on_delete=models.CASCADE)
+    ontology_version = models.ForeignKey(OntologyVersion, on_delete=models.PROTECT)
+    fingerprint = models.CharField(max_length=64)
+    statement_data = models.JSONField()
+    evidence = models.TextField()
+    anchor = models.URLField(max_length=2000)
+    chunk_key = models.CharField(max_length=255)
+    start = models.PositiveIntegerField()
+    end = models.PositiveIntegerField()
+    line_number = models.PositiveIntegerField()
+    confidence = models.FloatField()
+    status = models.CharField(max_length=20, default='pending')
+    reason = models.TextField(blank=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    reviewed_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['tenant', 'source_revision', 'ontology_version', 'fingerprint'], name='unique_mapping_proposal')]

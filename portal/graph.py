@@ -330,6 +330,81 @@ class GraphStore:
         with _driver() as driver, driver.session() as session:
             return session.execute_write(write)
 
+    def add_proposal_claim(self, proposal):
+        """Publish a reviewed mapping only against still-active source evidence."""
+        tenant_key = str(proposal.tenant.graph_id)
+        source = proposal.source_revision
+        revision_key = key_for(tenant_key, source.source_id, source.revision)
+        ontology_key = key_for(tenant_key, 'ontology', proposal.ontology_version.number)
+        statement = RDFStatement(**proposal.statement_data)
+        statement_key = key_for(tenant_key, statement.key)
+        source_evidence_key = key_for(revision_key, proposal.line_number)
+        evidence_key = key_for(revision_key, 'proposal', proposal.fingerprint)
+        claim_key = key_for(evidence_key, statement_key)
+
+        def write(tx):
+            current = tx.run('''MATCH (r:SourceRevision {key: $revision_key})-[:HAS_EVIDENCE]->(e:Evidence {key: $evidence_key})
+                WHERE r.deleted = false AND e.active = true AND r.ontology_key = $ontology_key
+                RETURN r.key AS key''', revision_key=revision_key,
+                evidence_key=source_evidence_key, ontology_key=ontology_key).single()
+            if current is None:
+                raise ValueError('This source revision is no longer current; extract again.')
+            tx.run('''MATCH (r:SourceRevision {key:$revision_key})-[:HAS_EVIDENCE]->(original:Evidence {key:$original_key})
+                SET original.mapped=true
+                MERGE (e:Evidence {key:$evidence_key})
+                SET e.tenant_key=$tenant_key, e.active=true, e.mapped=true,
+                    e.line_number=$line_number, e.text=$text, e.anchor=$anchor,
+                    e.chunk_key=$chunk_key, e.context_json=$context,
+                    e.embedding=original.embedding, e.embedding_model=original.embedding_model,
+                    e.embedding_provider=original.embedding_provider,
+                    e.embedding_dimensions=original.embedding_dimensions
+                MERGE (r)-[:HAS_EVIDENCE]->(e)''',
+                revision_key=revision_key, original_key=source_evidence_key, evidence_key=evidence_key,
+                tenant_key=tenant_key, line_number=proposal.line_number, text=proposal.evidence,
+                anchor=proposal.anchor, chunk_key=proposal.chunk_key,
+                context=json.dumps({'start':proposal.start, 'end':proposal.end, 'mapping_proposal':proposal.pk})).consume()
+            tx.run('''MERGE (st:Statement {key: $key})
+                SET st.tenant_key=$tenant_key, st.subject_value=$subject,
+                    st.subject_kind=$subject_kind, st.predicate_iri=$predicate,
+                    st.object_value=$object, st.object_is_literal=$literal,
+                    st.object_kind=$object_kind, st.datatype_iri=$datatype,
+                    st.language=$language, st.blank_node_scope=$scope''',
+                key=statement_key, tenant_key=tenant_key, subject=statement.subject,
+                subject_kind=statement.subject_kind, predicate=statement.predicate,
+                object=statement.object, literal=statement.object_is_literal,
+                object_kind=statement.object_kind, datatype=statement.datatype_iri,
+                language=statement.language, scope=statement.blank_node_scope).consume()
+            tx.run('''MATCH (st:Statement {key:$statement_key})
+                MERGE (subject:Entity {key:$subject_key})
+                SET subject.value=$subject, subject.kind=$subject_kind, subject.tenant_key=$tenant_key
+                MERGE (st)-[:SUBJECT]->(subject)''',
+                statement_key=statement_key, subject_key=key_for(tenant_key, statement.subject_kind, statement.subject),
+                subject=statement.subject, subject_kind=statement.subject_kind, tenant_key=tenant_key).consume()
+            if not statement.object_is_literal:
+                tx.run('''MATCH (st:Statement {key:$statement_key})-[:SUBJECT]->(subject:Entity)
+                    MERGE (object:Entity {key:$object_key})
+                    SET object.value=$object, object.kind=$object_kind, object.tenant_key=$tenant_key
+                    MERGE (st)-[:OBJECT]->(object)
+                    MERGE (subject)-[rel:RDF_RELATION {statement_key:$statement_key}]->(object)
+                    SET rel.predicate_iri=$predicate''',
+                    statement_key=statement_key, object_key=key_for(tenant_key, statement.object_kind, statement.object),
+                    object=statement.object, object_kind=statement.object_kind,
+                    tenant_key=tenant_key, predicate=statement.predicate).consume()
+            tx.run('''MATCH (r:SourceRevision {key:$revision_key}),
+                    (e:Evidence {key:$evidence_key}), (st:Statement {key:$statement_key}),
+                    (o:OntologyVersion {key:$ontology_key})
+                SET e.mapped=true
+                MERGE (c:Claim {key:$claim_key})
+                SET c.tenant_key=$tenant_key, c.status='extracted'
+                MERGE (r)-[:HAS_CLAIM]->(c)
+                MERGE (c)-[:ASSERTS]->(st)
+                MERGE (c)-[:SUPPORTED_BY]->(e)
+                MERGE (c)-[:MAPPED_UNDER]->(o)''', revision_key=revision_key,
+                evidence_key=evidence_key, statement_key=statement_key,
+                ontology_key=ontology_key, claim_key=claim_key, tenant_key=tenant_key).consume()
+        with _driver() as driver, driver.session() as session:
+            session.execute_write(write)
+
     def delete_source(self, tenant, source_id):
         """Tombstone every revision and withdraw claims and vectors for a source item."""
         def delete(tx):
