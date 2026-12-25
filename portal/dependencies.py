@@ -90,13 +90,15 @@ def _latest(runs):
             yield run
 
 
-def enqueue(tenant, dependencies, kind, snapshot, *, include_mapped=False):
+def enqueue(tenant, dependencies, kind, snapshot, *, include_mapped=False, dependency_revision=None):
     from django.db.models import Q
     query = Q(pk__in=[])
     for dependency_kind, target in dependencies:
         query |= Q(dependencies__kind=dependency_kind, dependencies__target_key=str(target))
     if not dependencies:
         return []
+    if dependency_revision is not None:
+        query &= Q(dependencies__snapshot__revision=dependency_revision)
     runs = ExtractionRun.objects.filter(tenant=tenant).filter(query).distinct().select_related('source_revision', 'ontology_version')
     jobs = []
     for run in _latest(runs):
@@ -146,7 +148,13 @@ def notify_source_change(tenant, source_id, revision, event='updated'):
         names = set()
         for claim in effective_claims(tenant, GraphStore().all_claims(tenant)):
             if claim.source_revision.source_id == source_id and claim.source_revision.revision == revision:
-                names |= entity_names(claim.evidence.text)
+                _, separator, value = claim.evidence.text.partition(':')
+                if separator:
+                    names |= entity_names(value)
+                else:
+                    names |= entity_names(unquote(claim.statement.subject.rsplit('/', 1)[-1]))
+                    if not claim.statement.object_is_literal and not claim.statement.predicate.endswith('#type'):
+                        names |= entity_names(unquote(claim.statement.object.rsplit('/', 1)[-1]))
         jobs += enqueue(tenant, [('entity_name', name) for name in names], 'source_assertion',
                         {'source_id': source_id, 'revision': revision})
     return jobs
@@ -222,3 +230,13 @@ def sanitize_revision(tenant, source_revision):
     if source_revision.tenant_id != tenant.pk:
         raise ValueError('Source revision does not belong to this tenant.')
     _sanitize(tenant, source_revision.source_id, source_revision.revision)
+
+
+def notify_revision_expiry(tenant, source_revision):
+    if source_revision.tenant_id != tenant.pk:
+        raise ValueError('Source revision does not belong to this tenant.')
+    jobs = enqueue(tenant, [('context_source', source_revision.source_id)], 'context_revision_expired',
+        {'source_id': source_revision.source_id, 'revision': source_revision.revision},
+        include_mapped=True, dependency_revision=source_revision.revision)
+    invalidate_automatic_dependents(tenant, jobs)
+    return jobs
