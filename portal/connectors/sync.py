@@ -8,8 +8,8 @@ import os
 
 from django.utils import timezone
 
-from portal.graph import GraphStore
 from portal.ingestion import ingest
+from portal.evidence import delete_source
 from portal.models import ConnectorInstallation, OntologyVersion, SourceRevision
 
 from .api import ConnectorError, ConnectorSyncError, registry
@@ -104,15 +104,9 @@ def sync_source(installation):
                 )
                 ingest(installation.tenant, ontology, item, connector_key=connector.key,
                        source_key=source.key)
-                SourceRevision.objects.filter(
-                    tenant=installation.tenant, source_id=item.source_id,
-                ).update(deleted=False)
             else:
                 source_id = _qualified_id(connector.key, source.key, change.deleted_source_id)
-                GraphStore().delete_source(installation.tenant, source_id)
-                SourceRevision.objects.filter(
-                    tenant=installation.tenant, source_id=source_id,
-                ).update(deleted=True)
+                delete_source(installation.tenant, source_id, reason='connector_deleted')
         reconciliation = batch.reconciliation
         if reconciliation and reconciliation.complete:
             live_ids = set(reconciliation.present_source_ids)
@@ -124,10 +118,7 @@ def sync_source(installation):
             for source_id in prior_ids:
                 stable_id = unquote(source_id[len(prefix):]) if source_id.startswith(prefix) else source_id
                 if stable_id not in live_ids:
-                    GraphStore().delete_source(installation.tenant, source_id)
-                    SourceRevision.objects.filter(
-                        tenant=installation.tenant, source_id=source_id,
-                    ).update(deleted=True)
+                    delete_source(installation.tenant, source_id, reason='connector_reconciled')
         installation.cursor = batch.next_cursor
         installation.last_error = ''
         installation.last_synced_at = timezone.now()

@@ -3,6 +3,7 @@
 import json
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import quote
 
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
@@ -155,7 +156,7 @@ class ConnectorConformanceTests(TestCase):
         self.assertEqual(GraphStore().claims_for_revision(
             self.tenant, previous.source_id, previous.revision), [])
         self.assertEqual(GraphStore().graph_search(self.tenant, str(EX.dependsOn))[0].statement.object,
-                         f'https://noesis.example/entity/{self.tenant.graph_id}/storage')
+                         f'https://noesis.example/entity/{self.tenant.graph_id}/{quote(current.source_id, safe="")}/storage')
         with patch('portal.ingestion.embed', side_effect=fixture_embedding):
             install_source(self.tenant, 'release-bulletin', {
                 'catalog': 'product-releases', 'entries': [],

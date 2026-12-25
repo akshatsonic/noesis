@@ -134,6 +134,13 @@ def ingest(tenant, ontology_version, item, *, connector_key='legacy', source_key
     if ontology_version.tenant_id != tenant.id or not ontology_version.active:
         raise ValueError('An active ontology for this tenant is required.')
     item = replace(item, connector_key=connector_key, source_key=source_key)
+    from .evidence import previous_revision, reusable_chunks, record_revision
+    previous = previous_revision(tenant, item.source_id)
+    existing_row = SourceRevision.objects.filter(tenant=tenant, source_id=item.source_id, revision=item.revision).first()
+    if existing_row and not existing_row.deleted and existing_row.content != item.content:
+        raise ValueError('A source revision is immutable; changed content requires a new revision token.')
+    if existing_row and existing_row.ontology_version_id not in (None, ontology_version.pk):
+        raise ValueError('This source revision belongs to another ontology; use the ontology rebuild workflow.')
     graph = Graph().parse(data=ontology_version.rdf_text, format='turtle')
     declarations = {}
     for owl_type in (OWL.Class, OWL.ObjectProperty, OWL.DatatypeProperty):
@@ -149,9 +156,19 @@ def ingest(tenant, ontology_version, item, *, connector_key='legacy', source_key
         ContentChunk(str(number), line, f'{item.canonical_url}#L{number}')
         for number, line in enumerate(item.content.splitlines(), start=1) if line.strip()
     )
+    located = []
+    ordinal = 1
+    for chunk in chunks:
+        located.append(replace(chunk, context={**dict(chunk.context), '_evidence_line': ordinal}))
+        ordinal += len(chunk.text.splitlines() or [chunk.text])
+    chunks = tuple(located)
+    reusable = reusable_chunks(previous, chunks)
+    vectors = {}
     evidence = []
     line_number = 0
     for chunk in chunks:
+        cached = reusable.get(chunk.key)
+        chunk_vectors = []
         for chunk_line, line in enumerate(chunk.text.splitlines() or [chunk.text], start=1):
             line_number += 1
             key, separator, value = line.partition(':')
@@ -164,7 +181,7 @@ def ingest(tenant, ontology_version, item, *, connector_key='legacy', source_key
                     predicate, obj = RDF.type, term
                 elif kind == OWL.ObjectProperty:
                     predicate = term
-                    scope = f'{quote(item.source_id, safe="")}/' if connector_key == 'github' else ''
+                    scope = f'{quote(item.source_id, safe="")}/'
                     obj = URIRef(f'https://noesis.example/entity/{tenant.graph_id}/{scope}'
                                  f'{quote(value.strip().casefold(), safe="")}')
                 else:
@@ -173,12 +190,15 @@ def ingest(tenant, ontology_version, item, *, connector_key='legacy', source_key
             anchor = chunk.anchor
             if chunk_line > 1:
                 anchor = f'{anchor}&line={chunk_line}'
+            vector = cached.embeddings[chunk_line - 1] if cached and len(cached.embeddings) >= chunk_line else embed(line, tenant)
+            chunk_vectors.append(vector)
             evidence.append(EvidenceRecord(line_number, line, anchor, mapped,
-                                           embed(line, tenant), statement,
+                                           vector, statement,
                                            context={**dict(chunk.context),
                                                     **({'thread_context': dict(item.thread_context)}
                                                        if item.thread_context else {})},
                                            chunk_key=chunk.key))
+        vectors[chunk.key] = chunk_vectors
     terms = [(str(term), str(owl_type)) for owl_type in (OWL.Class, OWL.ObjectProperty,
              OWL.DatatypeProperty) for term in graph.subjects(RDF.type, owl_type)]
     GraphStore().write_revision(tenant, ontology_version, item, terms, evidence)
@@ -194,9 +214,29 @@ def ingest(tenant, ontology_version, item, *, connector_key='legacy', source_key
                       'attachments': [attachment.__dict__ for attachment in item.attachments],
                       'parent_source_id': item.parent_source_id},
         )
+        if revision.deleted:
+            revision.deleted = False
+            revision.content = item.content
+            revision.title = item.title
+            revision.canonical_url = item.canonical_url
+            revision.metadata = {**dict(item.metadata), '_chunks': [asdict(chunk) for chunk in chunks]}
+            revision.save(update_fields=['deleted', 'content', 'title', 'canonical_url', 'metadata'])
+    record_revision(tenant, revision, chunks, vectors, reusable, previous)
+    from .mapping import carry_forward_proposals
+    if previous and previous.pk != revision.pk and previous.ontology_version_id == ontology_version.pk:
+        carry_forward_proposals(previous, revision, reusable)
+    from .dependencies import record_not_attempted, notify_source_change, chunk_needs_extraction
+    changed = tuple(chunk for chunk in chunks if chunk.key not in reusable)
+    if previous is None or previous.pk != revision.pk:
+        notify_source_change(tenant, item.source_id, item.revision, event='updated')
     if extract is None:
         extract = os.environ.get('NOESIS_EXTRACTION_ENABLED', '').lower() in ('1', 'true', 'yes')
     if extract:
         from .mapping import propose
-        propose(tenant, ontology_version, item, chunks)
+        requested = tuple(chunk for chunk in chunks if chunk.key not in reusable
+                          or chunk_needs_extraction(tenant, revision, chunk.key))
+        if requested:
+            propose(tenant, ontology_version, item, requested)
+    else:
+        record_not_attempted(tenant, ontology_version, item, changed)
     return revision

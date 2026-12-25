@@ -95,7 +95,7 @@ class EvidenceRecord:
     mapped: bool
     embedding: list[float]
     statement: RDFStatement | None = None
-    context: dict = None
+    context: dict | None = None
     chunk_key: str = ''
 
 
@@ -105,7 +105,7 @@ class EvidenceView:
     text: str
     anchor: str
     mapped: bool
-    context: dict = None
+    context: dict | None = None
     chunk_key: str = ''
 
 
@@ -215,9 +215,12 @@ class GraphStore:
 
         def write(tx):
             existing = tx.run('MATCH (r:SourceRevision {key: $key}) '
-                              'RETURN r.ingested AS ingested, r.deleted AS deleted',
+                              'OPTIONAL MATCH (r)-[:HAS_EVIDENCE]->(e:Evidence) WHERE e.active=true '
+                              'RETURN r.ingested AS ingested, r.deleted AS deleted, '
+                              'r.ontology_key AS ontology_key, count(e) AS active_evidence',
                               key=revision_key).single()
-            if existing and existing['ingested'] and not existing['deleted']:
+            if (existing and existing['ingested'] and not existing['deleted']
+                    and existing['active_evidence'] and existing['ontology_key'] == ontology_key):
                 return False
             tx.run('MERGE (t:Tenant {key: $key}) SET t.slug = $slug',
                    key=tenant_key, slug=tenant.slug).consume()
@@ -454,6 +457,47 @@ class GraphStore:
             return row['deleted']
         with _driver() as driver, driver.session() as session:
             return session.execute_write(delete)
+
+    def withdraw_proposal_claims(self, tenant, proposal_ids):
+        """Withdraw only evidence originating from invalidated mapping proposals."""
+        tenant_key = str(tenant.graph_id)
+        proposal_ids = set(proposal_ids)
+        def write(tx):
+            keys = [row['key'] for row in tx.run('''MATCH (e:Evidence {tenant_key:$tenant_key})
+                RETURN e.key AS key,e.context_json AS context''', tenant_key=tenant_key)
+                if json.loads(row['context'] or '{}').get('mapping_proposal') in proposal_ids]
+            if not keys:
+                return
+            tx.run('''MATCH (c:Claim {tenant_key:$tenant_key})-[:SUPPORTED_BY]->(e:Evidence)
+                WHERE e.key IN $keys DETACH DELETE c''', tenant_key=tenant_key, keys=keys).consume()
+            tx.run('MATCH(e:Evidence) WHERE e.key IN $keys SET e.active=false', keys=keys).consume()
+            self._clean_orphans(tx, tenant_key)
+        with _driver() as driver, driver.session() as session:
+            session.execute_write(write)
+
+    @staticmethod
+    def _clean_orphans(tx, tenant_key):
+        keys = [row['key'] for row in tx.run('''MATCH (st:Statement {tenant_key:$tenant_key})
+            WHERE NOT (st)<-[:ASSERTS]-(:Claim) RETURN st.key AS key''', tenant_key=tenant_key)]
+        if keys:
+            tx.run('MATCH ()-[rel:RDF_RELATION]->() WHERE rel.statement_key IN $keys DELETE rel', keys=keys).consume()
+            tx.run('MATCH(st:Statement) WHERE st.key IN $keys DETACH DELETE st', keys=keys).consume()
+        tx.run('''MATCH(e:Entity {tenant_key:$tenant_key}) WHERE NOT (e)--() DETACH DELETE e''',
+               tenant_key=tenant_key).consume()
+
+    def purge_source(self, tenant, source_id):
+        """Remove source text, evidence and vectors, including historical revisions."""
+        tenant_key = str(tenant.graph_id)
+        def write(tx):
+            for relation, label in (('HAS_CLAIM', 'Claim'), ('HAS_EVIDENCE', 'Evidence')):
+                tx.run(f'''MATCH(r:SourceRevision {{tenant_key:$tenant_key, source_id:$source_id}})
+                    -[:{relation}]->(n:{label}) DETACH DELETE n''',
+                    tenant_key=tenant_key, source_id=source_id).consume()
+            tx.run('''MATCH(r:SourceRevision {tenant_key:$tenant_key,source_id:$source_id})
+                DETACH DELETE r''', tenant_key=tenant_key, source_id=source_id).consume()
+            self._clean_orphans(tx, tenant_key)
+        with _driver() as driver, driver.session() as session:
+            session.execute_write(write)
 
     def claims_for_revision(self, tenant, source_id, revision):
         revision_key = key_for(str(tenant.graph_id), source_id, revision)
