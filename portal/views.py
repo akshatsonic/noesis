@@ -163,6 +163,14 @@ def source_list(request, slug):
 
 
 @login_required
+def source_original(request, slug, item_id):
+    tenant = member_tenant(request, slug)
+    item = get_object_or_404(SourceRevision, tenant=tenant, pk=item_id)
+    return render(request, 'portal/source_original.html', {'tenant': tenant, 'item': item,
+        'lines': list(enumerate(item.content.splitlines(), 1))})
+
+
+@login_required
 def source_revision(request, slug, item_id):
     tenant = member_tenant(request, slug)
     item = get_object_or_404(SourceRevision, tenant=tenant, pk=item_id, deleted=False)

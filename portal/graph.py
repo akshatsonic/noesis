@@ -163,6 +163,19 @@ r.revision AS revision, r.canonical_url AS canonical_url, c.status AS status'''
 
 
 class GraphStore:
+    def relink_revision(self, tenant, source_id, revision, old_url, new_url):
+        """Repair a source URL without changing its claims or evidence identity."""
+        revision_key = key_for(str(tenant.graph_id), source_id, revision)
+        def write(tx):
+            tx.run('''MATCH (r:SourceRevision {key:$key})
+                SET r.canonical_url=$new_url
+                WITH r MATCH (r)-[:HAS_EVIDENCE]->(e:Evidence)
+                WHERE e.anchor STARTS WITH $old_url
+                SET e.anchor=$new_url + substring(e.anchor, size($old_url))''',
+                key=revision_key, old_url=old_url, new_url=new_url).consume()
+        with _driver() as driver, driver.session() as session:
+            session.execute_write(write)
+
     def vector_index_info(self):
         with _driver() as driver, driver.session() as session:
             return next((row.data() for row in session.run('SHOW VECTOR INDEX INFO')
