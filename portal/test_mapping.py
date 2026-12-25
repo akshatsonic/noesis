@@ -107,6 +107,30 @@ class MappingReviewTests(TestCase):
         self.assertEqual(len(GraphStore().all_claims(self.tenant)), 1)
         self.assertContains(self.client.get(reverse('mapping_queue', args=[self.tenant.slug])), 'pending')
 
+    def test_policy_change_processes_pending_but_preserves_human_rejection(self):
+        queue_url = reverse('mapping_queue', args=[self.tenant.slug])
+        response = self.client.post(queue_url, {'threshold': '.9'})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(len(GraphStore().all_claims(self.tenant)), 1)
+        self.assertContains(self.client.get(queue_url), 'Auto-approved')
+        self.client.force_login(get_user_model().objects.create_user('policy-outsider'))
+        self.assertEqual(self.client.post(queue_url, {'threshold': '0'}).status_code, 404)
+
+    def test_policy_retry_does_not_restore_rejected_mapping(self):
+        self.client.post(self.url, {'action': 'reject', 'reason': 'Incorrect interpretation'})
+        response = self.client.post(reverse('mapping_queue', args=[self.tenant.slug]), {'threshold': '0'})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(GraphStore().all_claims(self.tenant), [])
+        self.assertContains(self.client.get(reverse('mapping_queue', args=[self.tenant.slug])), 'rejected')
+
+    def test_source_citation_page_has_line_anchor_and_requires_tenant_access(self):
+        url = reverse('source_original', args=[self.tenant.slug, self.source.pk])
+        response = self.client.get(url)
+        self.assertContains(response, 'id="L1"')
+        self.assertContains(response, 'Atlas depends on Search.')
+        self.client.force_login(get_user_model().objects.create_user('source-outsider'))
+        self.assertEqual(self.client.get(url).status_code, 404)
+
     def test_model_unknown_predicate_cannot_create_a_proposal(self):
         self.proposal.delete()
         claim = {**self.sentence_claim(), 'predicate': 'https://example.com/invented'}

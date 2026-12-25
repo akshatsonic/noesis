@@ -64,7 +64,7 @@ With a tenant and active ontology, index sentences as searchable evidence:
 .venv/bin/python manage.py ingest_text OS --source-id cli:note-2 < notes.txt
 ```
 
-Replace `OS` with your tenant slug. Reusing a source ID replaces its previous content; unchanged text has the same revision. Add `--url https://...` when the text has an original source. Plain sentences remain unmapped evidence; use ontology lines such as `dependsOn: Search` to produce graph claims. The command prints a portal inspection link; search is available in the tenant sidebar.
+Replace `OS` with your tenant slug. Reusing a source ID replaces its previous content; unchanged text has the same revision. CLI notes get a local source page with line citations. Add `--url https://...` when the text has an external original source. Plain sentences remain unmapped evidence; use ontology lines such as `dependsOn: Search` to produce graph claims. The command prints a portal inspection link; search is available in the tenant sidebar.
 
 To propose ontology mappings from ordinary sentences, start Ollama with an installed language model and use:
 
@@ -74,7 +74,7 @@ ollama pull gemma2:2b
   --text 'Atlas depends on the Search service.'
 ```
 
-Open **Ontology mappings**, inspect each proposed relationship and its quoted evidence, then approve or reject it with a reason. All proposals require approval; model confidence is advisory. Existing content has a **Propose ontology mappings** action on its detail page. Approved claims enter the graph and use the same corrections, entity matching, conflict rules, and search as structured claims.
+Open **Ontology mappings**, inspect each proposed relationship and its quoted evidence, then approve or reject it with a reason. Validated proposals at confidence 0.90 or above publish automatically by default; lower confidence proposals need review. Change the threshold per tenant on Ontology mappings. Confidence is a model estimate. Existing content has a **Propose ontology mappings** action on its detail page. Approved claims enter the graph and use the same corrections, entity matching, conflict rules, and search as structured claims.
 
 Extraction is optional. Set `NOESIS_EXTRACTION_ENABLED=true` to request it on every ingestion, or use `--extract` for individual CLI calls. Model and remote provider configuration are documented in [sentence extraction](docs/extraction.md). Invalid model output fails explicitly; source evidence may already have been indexed, so correct the configuration and retry extraction.
 

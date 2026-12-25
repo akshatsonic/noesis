@@ -1,6 +1,6 @@
 # Sentence extraction
 
-Sentence extraction proposes ontology claims with verbatim evidence and chunk character offsets. Proposals require administrator acceptance before they enter graph answers. Confidence is a model estimate and never bypasses review. Undeclared properties, invalid RDF object kinds, unsupported entity names, and nonmatching evidence spans fail extraction without storing partial results.
+Sentence extraction proposes ontology claims with verbatim evidence and chunk character offsets. Validated proposals at or above the tenant confidence threshold publish automatically; lower confidence proposals require administrator review. The default threshold is 0.90 and can be changed on Ontology mappings. Automatic approvals record their confidence, threshold, and time with System as the actor. Confidence is a model estimate, not a calibrated probability. Undeclared properties, invalid RDF object kinds, unsupported entity names, and nonmatching evidence spans fail extraction without storing partial results.
 
 The default provider is local Ollama, model `gemma2:2b`. Install it with `ollama pull gemma2:2b` before requesting extraction.
 
@@ -20,3 +20,5 @@ Model output can be semantically wrong even when structurally valid. Review the 
 If a model miscounts character offsets, Noesis calculates them from a unique verbatim match in the source chunk. Invented or paraphrased quotes are rejected. Repeated quotes require correct offsets so Noesis does not guess which occurrence supports a claim.
 
 If a model adds a single final period to an otherwise identical whole source chunk, Noesis uses the original source text and its actual offsets. This exception does not change words, discard question marks, or normalize arbitrary punctuation.
+
+Changing the threshold and processing pending mappings preserves existing human approvals and rejections. A threshold of 1.0 still automatically publishes confidence 1.0. Existing source/ontology checks and correction rules apply to automatic approvals.
