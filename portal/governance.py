@@ -6,38 +6,16 @@ from django.utils import timezone
 
 from .models import ReviewDecision, SourceRevision
 from .graph import RDFStatement
+from .entities import canonical_groups, resolver
 
 
 def canonical_entities(decisions):
-    parents = {}
-
-    def root(value):
-        while value in parents:
-            value = parents[value]
-        return value
-
-    # Latest decision for a pair wins. Separate decisions revoke a previous link.
-    pairs = {}
-    for decision in decisions:
-        if decision.kind in ('link', 'separate'):
-            pairs[tuple(sorted((decision.subject, decision.object)))] = decision.kind
-    blocked = {pair for pair, kind in pairs.items() if kind == 'separate'}
-    for (left, right), kind in pairs.items():
-        if kind != 'link':
-            continue
-        a, b = root(left), root(right)
-        if a == b:
-            continue
-        # Do not permit a transitive merge to override an explicit separation.
-        if any({root(x), root(y)} == {a, b} for x, y in blocked):
-            continue
-        parents[max(a, b)] = min(a, b)
-    return root
+    return canonical_groups(decisions)[0]
 
 
 def review_rows(tenant, claims):
     decisions = list(ReviewDecision.objects.filter(tenant=tenant).order_by('pk'))
-    canonical = canonical_entities(decisions)
+    canonical = resolver(tenant, claims, decisions)
     metadata = {(s.source_id, s.revision): s.metadata for s in
                 SourceRevision.objects.filter(tenant=tenant, deleted=False)}
     def normalize(statement):

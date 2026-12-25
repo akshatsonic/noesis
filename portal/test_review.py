@@ -71,6 +71,32 @@ class KnowledgeReviewTests(TestCase):
         self.assertEqual(self.client.post(self.url, data).status_code, 302)
         self.assertEqual(effective_claims(self.tenant, claims.return_value), [])
 
+    @patch('portal.review_views.tenant_claims')
+    def test_reviewed_identity_is_stable_without_rewriting_raw_claims(self, claims):
+        from .entity_models import EntityMention, EntityResolutionEvent
+
+        claims.return_value = [claim(), claim('two', 'urn:other:Search')]
+        keys = [source_claim.statement.key for source_claim in claims.return_value]
+        data = {'kind': 'link', 'subject': 'urn:service:Search', 'object': 'urn:other:Search',
+                'reason': 'Independent source evidence identifies the same service'}
+        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        linked = effective_claims(self.tenant, claims.return_value)
+        canonical = {source_claim.statement.object for source_claim in linked}
+        self.assertEqual(len(canonical), 1)
+        self.assertIn('/canonical/', next(iter(canonical)))
+        self.assertEqual([source_claim.statement.key for source_claim in claims.return_value], keys)
+        self.assertEqual(EntityResolutionEvent.objects.filter(tenant=self.tenant).count(), 1)
+        self.assertEqual(len(set(EntityMention.objects.filter(tenant=self.tenant,
+            iri__in=[data['subject'], data['object']]).values_list('canonical_entity_id', flat=True))), 1)
+        data.update(kind='separate', reason='Later evidence distinguishes the services')
+        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        self.assertEqual({source_claim.statement.object for source_claim in
+            effective_claims(self.tenant, claims.return_value)}, {'urn:service:Search', 'urn:other:Search'})
+        data.update(kind='link', reason='Reviewed again against authoritative source IDs')
+        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        self.assertEqual({source_claim.statement.object for source_claim in
+            effective_claims(self.tenant, claims.return_value)}, canonical)
+
     def test_other_tenant_and_missing_reason_cannot_write_decisions(self):
         Tenant.objects.create(name='Other', slug='other')
         response = self.client.post(reverse('review_action', args=['other']), {'kind': 'priority', 'reason': 'x'})

@@ -10,6 +10,7 @@ from neo4j.exceptions import ServiceUnavailable
 from .graph import GraphStore
 from .governance import entity_candidates, review_rows
 from .models import ReviewDecision
+from .entities import record_entity_decision
 from .views import member_tenant
 
 
@@ -50,12 +51,11 @@ def review_action(request, slug):
                       object=claim.statement.object)
     elif kind in ('link', 'separate'):
         left, right = request.POST.get('subject', ''), request.POST.get('object', '')
-        entities = {value for c in tenant_claims(tenant) for value, term_kind in
-                    ((c.statement.subject, c.statement.subject_kind), (c.statement.object, c.statement.object_kind))
-                    if term_kind == 'iri'}
-        if left == right or left not in entities or right not in entities:
-            return HttpResponseBadRequest('Choose two distinct tenant entity IRIs.')
-        fields.update(subject=left, object=right)
+        try:
+            record_entity_decision(tenant, request.user, kind, left, right, reason, tenant_claims(tenant))
+        except ValueError as exc:
+            return HttpResponseBadRequest(str(exc))
+        return redirect('review_queue', slug=slug)
     elif kind == 'conflict_policy':
         predicate = request.POST.get('predicate', '').strip()
         if not predicate:
