@@ -485,16 +485,18 @@ class GraphStore:
         tx.run('''MATCH(e:Entity {tenant_key:$tenant_key}) WHERE NOT (e)--() DETACH DELETE e''',
                tenant_key=tenant_key).consume()
 
-    def purge_source(self, tenant, source_id):
+    def purge_source(self, tenant, source_id, *, revision=None):
         """Remove source text, evidence and vectors, including historical revisions."""
         tenant_key = str(tenant.graph_id)
         def write(tx):
             for relation, label in (('HAS_CLAIM', 'Claim'), ('HAS_EVIDENCE', 'Evidence')):
                 tx.run(f'''MATCH(r:SourceRevision {{tenant_key:$tenant_key, source_id:$source_id}})
-                    -[:{relation}]->(n:{label}) DETACH DELETE n''',
-                    tenant_key=tenant_key, source_id=source_id).consume()
+                    -[:{relation}]->(n:{label})
+                    WHERE $revision IS NULL OR r.revision=$revision DETACH DELETE n''',
+                    tenant_key=tenant_key, source_id=source_id, revision=revision).consume()
             tx.run('''MATCH(r:SourceRevision {tenant_key:$tenant_key,source_id:$source_id})
-                DETACH DELETE r''', tenant_key=tenant_key, source_id=source_id).consume()
+                WHERE $revision IS NULL OR r.revision=$revision
+                DETACH DELETE r''', tenant_key=tenant_key, source_id=source_id, revision=revision).consume()
             self._clean_orphans(tx, tenant_key)
         with _driver() as driver, driver.session() as session:
             session.execute_write(write)

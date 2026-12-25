@@ -119,7 +119,37 @@ def expire_evidence(tenant, *, now=None, dry_run=False):
     cutoff = (now or timezone.now()) - timedelta(days=policy.retention_days)
     states = SourceState.objects.filter(tenant=tenant, deleted=False, updated_at__lte=cutoff)
     source_ids = list(states.values_list('source_id', flat=True))
+    current_ids = SourceState.objects.filter(tenant=tenant, deleted=False, current_revision__isnull=False).values_list('current_revision_id', flat=True)
+    historical = list(SourceRevision.objects.filter(tenant=tenant, deleted=False,
+        retained_chunks__created_at__lte=cutoff).exclude(pk__in=current_ids).distinct())
+    historical_labels = [f'{revision.source_id}@{revision.revision}' for revision in historical
+                         if revision.source_id not in source_ids]
     if not dry_run:
         for source_id in source_ids:
             delete_source(tenant, source_id, reason='retention_expired')
-    return source_ids
+        for revision in historical:
+            if revision.source_id not in source_ids:
+                expire_revision(tenant, revision)
+    return source_ids + historical_labels
+
+
+def expire_revision(tenant, revision):
+    """Purge an old evidence revision without withdrawing its current successor."""
+    from .dependencies import sanitize_revision
+    from .entities import prune_source_mentions
+    from .models import MappingProposal
+    if revision.tenant_id != tenant.pk:
+        raise ValueError('The evidence revision belongs to another tenant.')
+    if SourceState.objects.filter(tenant=tenant, current_revision=revision, deleted=False).exists():
+        raise ValueError('Use source expiry for the active evidence revision.')
+    GraphStore().purge_source(tenant, revision.source_id, revision=revision.revision)
+    with transaction.atomic():
+        MappingProposal.objects.filter(tenant=tenant, source_revision=revision).delete()
+        sanitize_revision(tenant, revision)
+        SourceChunk.objects.filter(tenant=tenant, source_revision=revision).delete()
+        EvidenceSnapshot.objects.filter(tenant=tenant, source_revision=revision).delete()
+        revision.content, revision.title, revision.metadata, revision.attachments, revision.deleted = '', 'Expired source revision', {}, [], True
+        revision.save(update_fields=['content', 'title', 'metadata', 'attachments', 'deleted'])
+        prune_source_mentions(tenant, revision.source_id, GraphStore().all_claims(tenant))
+        SourceLifecycleEvent.objects.create(tenant=tenant, source_id=revision.source_id,
+            revision=revision.revision, kind='revision_expired', details={'content_purged': True})

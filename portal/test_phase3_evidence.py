@@ -116,3 +116,18 @@ class EvidenceLifecycleTests(TestCase):
         self.client.force_login(self.user)
         self.assertEqual(self.client.post(url, {'reason': 'Remove obsolete note'}).status_code, 302)
         self.assertEqual(GraphStore().all_claims(self.tenant), [])
+
+    def test_retention_expires_historical_revision_without_touching_current_support(self):
+        EvidencePolicy.objects.create(tenant=self.tenant, retention_days=1, keep_source_snapshots=True)
+        old = self.ingest_note('Product: Atlas\ndependsOn: Search')
+        current = self.ingest_note('Product: Atlas\ndependsOn: Storage')
+        SourceChunk.objects.filter(source_revision=old).update(created_at=timezone.now() - timedelta(days=2))
+        call_command('expire_evidence', self.tenant.slug, apply=True, stdout=StringIO())
+        old.refresh_from_db()
+        current.refresh_from_db()
+        self.assertTrue(old.deleted)
+        self.assertEqual(old.content, '')
+        self.assertFalse(current.deleted)
+        self.assertEqual(current.content, 'Product: Atlas\ndependsOn: Storage')
+        self.assertEqual(len(GraphStore().all_claims(self.tenant)), 2)
+        self.assertEqual(SourceState.objects.get(tenant=self.tenant).current_revision_id, current.pk)
