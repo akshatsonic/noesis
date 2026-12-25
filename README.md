@@ -78,6 +78,15 @@ Open **Ontology mappings**, inspect each proposed relationship and its quoted ev
 
 Extraction is optional. Set `NOESIS_EXTRACTION_ENABLED=true` to request it on every ingestion, or use `--extract` for individual CLI calls. Model and remote provider configuration are documented in [sentence extraction](docs/extraction.md). Invalid model output fails explicitly; source evidence may already have been indexed, so correct the configuration and retry extraction.
 
+Each CLI note now gets an identity based on its text when `--source-id` is omitted, so a later note does not replace the previous one. An explicit source ID still means replace that source. To accumulate related statements and re-extract them with shared document context:
+
+```sh
+.venv/bin/python manage.py ingest_text OS --source-id cli:atlas --text 'Atlas exposes Search, Post, and Delete APIs.'
+.venv/bin/python manage.py ingest_text OS --source-id cli:atlas --append --extract --text 'Atlas is a service.'
+```
+
+The second command indexes a combined revision and revisits both lines. Extraction also receives a bounded set of relevant approved claims from the same tenant as background context. Quote evidence must still come from the current chunk, and references remain source scoped until reviewed. Existing notes are not automatically re-extracted when a separate note arrives; use their extraction action to revisit them.
+
 ```sh
 docker compose --profile test up -d --wait
 python manage.py check

@@ -21,4 +21,6 @@ If a model miscounts character offsets, Noesis calculates them from a unique ver
 
 If a model adds a single final period to an otherwise identical whole source chunk, Noesis uses the original source text and its actual offsets. This exception does not change words, discard question marks, or normalize arbitrary punctuation.
 
+Each chunk receives up to 12000 characters of its document as background context, plus at most 20 relevant effective claims from the same tenant within a 4000-character budget. Rejected, suppressed, unresolved and conflicting claims are excluded. Context can clarify types and references but cannot replace the chunk's verbatim evidence or automatically merge entity identities. CLI `--append --source-id ...` creates a combined source revision and re-extracts its lines when `--extract` is set. Separate new notes no longer share the implicit `cli:notes` identity.
+
 Changing the threshold and processing pending mappings preserves existing human approvals and rejections. A threshold of 1.0 still automatically publishes confidence 1.0. Existing source/ontology checks and correction rules apply to automatic approvals.

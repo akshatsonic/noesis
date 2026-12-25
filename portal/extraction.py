@@ -3,13 +3,14 @@ import ipaddress
 import json
 import math
 import os
+import re
 import urllib.error
 import urllib.request
 from urllib.parse import quote, urlparse
 
 from rdflib import Graph, Literal, OWL, RDF, RDFS, URIRef
 
-from .graph import RDFStatement
+from .graph import RDFStatement, GraphStore
 from .processing import send_source_content
 
 
@@ -131,6 +132,24 @@ def extract_proposals(tenant, ontology, item, chunks):
     chunks = tuple(chunks)
     if len(chunks) > 200:
         raise ExtractionError('Extract at most 200 chunks per request; use smaller source items.')
+    from .governance import effective_claims
+    words = {word for word in re.findall(r'\w+', item.content.casefold()) if len(word) > 2}
+    known_claims = []
+    context_size = 0
+    for claim in effective_claims(tenant, GraphStore().all_claims(tenant)):
+        if claim.source_revision.source_id == item.source_id:
+            continue
+        if not words.intersection(re.findall(r'\w+', claim.evidence.text.casefold())):
+            continue
+        context = {'statement': claim.statement.__dict__, 'evidence': claim.evidence.text,
+                   'source_id': claim.source_revision.source_id}
+        size = len(json.dumps(context))
+        if context_size + size > 4000:
+            continue
+        context_size += size
+        known_claims.append(context)
+        if len(known_claims) >= 20:
+            break
     proposals, seen = [], set()
     for chunk in chunks:
         if len(chunk.text) > 12000:
@@ -151,10 +170,20 @@ def extract_proposals(tenant, ontology, item, chunks):
                 'The evidence is the whole sentence, start 0, end 24. Produce a proposal for an explicit '
                 'relationship like this even when entity class types are not stated. Do not require '
                 'class assertions before proposing a relationship. Do not copy example names unless '
-                'they occur in the actual source. If uncertain, emit no claim. Confidence is a heuristic, '
+                'they occur in the actual source. Document context and known claims can clarify entity types and '
+                'references, but only extract claims supported by the current source chunk and '
+                'quote evidence from that chunk. A statement such as "Atlas is a service" supports '
+                'an rdf:type claim for Atlas if Service is a declared class. Do not emit only a name '
+                'property when an explicit class assertion is present. An enumerated list can support '
+                'one relationship per named member when the ontology and context support it; do not '
+                'invent a missing list member to satisfy a stated count. If the wording is ambiguous, '
+                'reduce confidence or abstain. Do not copy context claims into the current chunk. '
+                'If uncertain, emit no claim. Confidence is a heuristic, '
                 'not approval. Return {"claims": []} when no supported mapping exists.')},
             {'role': 'user', 'content': json.dumps({'ontology': vocabulary,
-                                                   'schema': schema, 'source': chunk.text})},
+                                                   'schema': schema, 'source': chunk.text,
+                                                   'document_context': item.content[:12000],
+                                                   'known_claims': known_claims})},
         ]
         result, model = _request(tenant, messages, schema)
         if not isinstance(result, dict) or not isinstance(result.get('claims'), list) or len(result['claims']) > 50:

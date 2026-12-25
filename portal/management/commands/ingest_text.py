@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from portal.connectors.api import SourceItem
 from portal.ingestion import ingest
+from portal.graph import GraphStore
 from portal.models import OntologyVersion, SourceRevision, Tenant
 
 
@@ -15,7 +16,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('tenant_slug')
         parser.add_argument('--text', help='Text to ingest; otherwise read stdin.')
-        parser.add_argument('--source-id', default='cli:notes', help='Stable identity; reuse to replace a note.')
+        parser.add_argument('--source-id', help='Stable identity; reuse to replace a note. Defaults to an identity based on text.')
+        parser.add_argument('--append', action='store_true', help='Append to an explicit --source-id and reprocess the combined note.')
         parser.add_argument('--title', default='CLI notes')
         parser.add_argument('--extract', action='store_true', default=None,
                             help='Propose ontology claims from sentences using the language model.')
@@ -33,19 +35,28 @@ class Command(BaseCommand):
         text = options['text'] if options['text'] is not None else sys.stdin.read()
         if not text.strip():
             raise CommandError('Text must not be empty.')
+        if options['append'] and not options['source_id']:
+            raise CommandError('--append requires an explicit --source-id for the note to extend.')
         try:
+            source_id = options['source_id'] or f'cli:note-{hashlib.sha256(text.encode()).hexdigest()[:24]}'
+            if options['append']:
+                current = GraphStore().current_revision(tenant, source_id)
+                previous = SourceRevision.objects.filter(tenant=tenant, source_id=source_id,
+                    revision=current, deleted=False, connector_key='cli').first() if current else None
+                if previous:
+                    text = previous.content.rstrip() + '\n' + text
             revision = hashlib.sha256(text.encode()).hexdigest()
             url = options['url']
             if not url:
                 source, _ = SourceRevision.objects.get_or_create(tenant=tenant,
-                    source_id=options['source_id'], revision=revision,
+                    source_id=source_id, revision=revision,
                     defaults={'title': options['title'], 'content': text, 'canonical_url': '',
                         'ontology_version': ontology, 'connector_key': 'cli', 'source_key': 'notes'})
                 url = 'http://127.0.0.1:8000' + reverse('source_original', args=[tenant.slug, source.pk])
                 if not source.canonical_url:
                     source.canonical_url = url
                     source.save(update_fields=['canonical_url'])
-            item = SourceItem(source_id=options['source_id'],
+            item = SourceItem(source_id=source_id,
                 revision=revision,
                 title=options['title'], content=text, canonical_url=url)
             row = ingest(tenant, ontology, item, connector_key='cli', source_key='notes',

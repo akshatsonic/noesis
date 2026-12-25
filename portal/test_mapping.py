@@ -131,6 +131,24 @@ class MappingReviewTests(TestCase):
         self.client.force_login(get_user_model().objects.create_user('source-outsider'))
         self.assertEqual(self.client.get(url).status_code, 404)
 
+    def test_extraction_receives_document_context_but_keeps_per_chunk_evidence(self):
+        content = 'Atlas depends on Search.\nAtlas is a Product.'
+        source = ingest(self.tenant, self.ontology, SourceItem('context', '1', 'Context',
+            content, 'https://example.com/context'))
+        type_claim = {**self.sentence_claim(), 'predicate':
+            'http://www.w3.org/1999/02/22-rdf-syntax-ns#type', 'object': str(EX.Product),
+            'evidence': 'Atlas is a Product.', 'end': 19}
+        with patch('portal.extraction.urllib.request.build_opener') as build:
+            build.return_value.open.side_effect = (self.extraction_response(self.sentence_claim())
+                + self.extraction_response(type_claim))
+            response = self.client.post(reverse('extract_source', args=[self.tenant.slug, source.pk]))
+        self.assertEqual(response.status_code, 302)
+        payloads = [json.loads(call.args[0].data) for call in build.return_value.open.call_args_list
+                    if call.args[0].full_url.endswith('/api/chat')]
+        contexts = [json.loads(payload['messages'][-1]['content']) for payload in payloads]
+        self.assertEqual([context['document_context'] for context in contexts], [content, content])
+        self.assertEqual([context['source'] for context in contexts], content.splitlines())
+
     def test_model_unknown_predicate_cannot_create_a_proposal(self):
         self.proposal.delete()
         claim = {**self.sentence_claim(), 'predicate': 'https://example.com/invented'}

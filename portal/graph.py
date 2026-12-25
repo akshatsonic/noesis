@@ -163,6 +163,17 @@ r.revision AS revision, r.canonical_url AS canonical_url, c.status AS status'''
 
 
 class GraphStore:
+    def current_revision(self, tenant, source_id):
+        with _driver() as driver, driver.session() as session:
+            rows = list(session.run('''MATCH (r:SourceRevision {tenant_key:$tenant_key, source_id:$source_id})
+                -[:HAS_EVIDENCE]->(e:Evidence)
+                WHERE r.deleted=false AND e.active=true
+                RETURN DISTINCT r.revision AS revision LIMIT 2''',
+                tenant_key=str(tenant.graph_id), source_id=source_id))
+        if len(rows) > 1:
+            raise ValueError('Source has multiple active revisions; reconcile it before appending.')
+        return rows[0]['revision'] if rows else None
+
     def relink_revision(self, tenant, source_id, revision, old_url, new_url):
         """Repair a source URL without changing its claims or evidence identity."""
         revision_key = key_for(str(tenant.graph_id), source_id, revision)
