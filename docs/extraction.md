@@ -16,3 +16,5 @@ Only Ollama on a numeric loopback address is exempt from tenant destination appr
 The service uses [Ollama chat](https://docs.ollama.com/api/chat) with a [structured JSON schema](https://docs.ollama.com/capabilities/structured-outputs). Remote providers must support strict JSON schema response formats. Each chunk is limited to 12000 characters and a call to 200 chunks. Entity names stay source scoped until explicitly linked. Domain and range are supplied as model context; this remains vocabulary-guided extraction rather than OWL reasoning. Source text is treated as untrusted data; extraction has no tools and executes no source code.
 
 Model output can be semantically wrong even when structurally valid. Review the exact quote before acceptance. Negative assertions and claims requiring inference are intentionally excluded.
+
+If a model miscounts character offsets, Noesis calculates them from a unique verbatim match in the source chunk. Invented or paraphrased quotes are rejected. Repeated quotes require correct offsets so Noesis does not guess which occurrence supports a claim.

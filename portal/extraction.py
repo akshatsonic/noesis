@@ -178,7 +178,14 @@ def _validate(claim, chunk, tenant, item, classes, objects, literals):
     start, end = claim.get('start'), claim.get('end')
     if (type(start) is not int or type(end) is not int or not 0 <= start < end <= len(chunk.text)
             or chunk.text[start:end] != claim['evidence']):
-        raise ExtractionError('Extraction evidence must exactly match the source character range.')
+        # Models often count characters incorrectly. Resolve a verbatim quote
+        # deterministically, but never guess between repeated occurrences.
+        start = chunk.text.find(claim['evidence'])
+        if start < 0:
+            raise ExtractionError('Extraction evidence must exactly match text in the source chunk.')
+        if chunk.text.find(claim['evidence'], start + 1) >= 0:
+            raise ExtractionError('Extraction evidence occurs more than once; exact source offsets are required.')
+        end = start + len(claim['evidence'])
     confidence = claim.get('confidence')
     if (type(confidence) not in (int, float) or not math.isfinite(confidence)
             or not 0 <= confidence <= 1):

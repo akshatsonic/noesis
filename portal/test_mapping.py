@@ -96,6 +96,18 @@ class MappingReviewTests(TestCase):
         self.assertContains(response, 'not allowed by the ontology', status_code=400)
         self.assertEqual(GraphStore().all_claims(self.tenant), [])
 
+    def test_exact_unique_quote_repairs_model_offsets_before_review(self):
+        self.proposal.delete()
+        claim = {**self.sentence_claim(), 'start': 1, 'end': 99}
+        with patch('portal.extraction.urllib.request.build_opener') as build:
+            build.return_value.open.side_effect = self.extraction_response(claim)
+            response = self.client.post(reverse('extract_source', args=[self.tenant.slug, self.source.pk]))
+        self.assertEqual(response.status_code, 302)
+        queue = self.client.get(reverse('mapping_queue', args=[self.tenant.slug]))
+        self.assertContains(queue, 'characters 0–24')
+        self.assertContains(queue, 'Atlas depends on Search.')
+        self.assertEqual(GraphStore().all_claims(self.tenant), [])
+
     def test_model_invented_evidence_cannot_create_a_proposal(self):
         self.proposal.delete()
         claim = {**self.sentence_claim(), 'evidence': 'Atlas never depends on Search.'}
@@ -104,6 +116,17 @@ class MappingReviewTests(TestCase):
             response = self.client.post(reverse('extract_source', args=[self.tenant.slug, self.source.pk]))
         self.assertContains(response, 'exactly match', status_code=400)
         self.assertEqual(GraphStore().all_claims(self.tenant), [])
+
+    def test_repeated_quote_with_wrong_offsets_is_not_guessed(self):
+        self.proposal.delete()
+        source = ingest(self.tenant, self.ontology, SourceItem('repeated', '1', 'Repeated quote',
+            'Atlas depends on Search. Atlas depends on Search.', 'https://example.com/repeated'))
+        claim = {**self.sentence_claim(), 'start': 1, 'end': 99}
+        with patch('portal.extraction.urllib.request.build_opener') as build:
+            build.return_value.open.side_effect = self.extraction_response(claim)
+            response = self.client.post(reverse('extract_source', args=[self.tenant.slug, source.pk]))
+        self.assertContains(response, 'occurs more than once', status_code=400)
+        self.assertContains(self.client.get(reverse('mapping_queue', args=[self.tenant.slug])), 'No proposals.')
 
     def test_remote_extraction_requires_approval_before_sending_source(self):
         with patch.dict(os.environ, {'NOESIS_EXTRACTION_PROVIDER': 'openai',
