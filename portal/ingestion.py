@@ -220,7 +220,10 @@ def ingest(tenant, ontology_version, item, *, connector_key='legacy', source_key
             revision.title = item.title
             revision.canonical_url = item.canonical_url
             revision.metadata = {**dict(item.metadata), '_chunks': [asdict(chunk) for chunk in chunks]}
-            revision.save(update_fields=['deleted', 'content', 'title', 'canonical_url', 'metadata'])
+            revision.attachments = [attachment.__dict__ for attachment in item.attachments]
+            revision.parent_source_id = item.parent_source_id
+            revision.save(update_fields=['deleted', 'content', 'title', 'canonical_url', 'metadata',
+                                         'attachments', 'parent_source_id'])
     record_revision(tenant, revision, chunks, vectors, reusable, previous)
     from .mapping import carry_forward_proposals
     if previous and previous.pk != revision.pk and previous.ontology_version_id == ontology_version.pk:
