@@ -45,7 +45,7 @@ class MappingDependency(models.Model):
 
 class ProposalProvenance(models.Model):
     proposal = models.OneToOneField('portal.MappingProposal', on_delete=models.CASCADE, related_name='provenance')
-    run = models.ForeignKey(ExtractionRun, on_delete=models.PROTECT, related_name='proposal_provenance')
+    run = models.ForeignKey(ExtractionRun, on_delete=models.RESTRICT, related_name='proposal_provenance')
     assertion_kind = models.CharField(max_length=20, default='extracted')
     publication = models.CharField(max_length=30, default='pending')
     publication_threshold = models.FloatField(null=True)
