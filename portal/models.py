@@ -1,11 +1,14 @@
 from django.conf import settings
 from django.db import models
+from django.core.validators import MinValueValidator, MaxValueValidator
 import uuid
 
 
 class Tenant(models.Model):
     name = models.CharField(max_length=120)
     slug = models.SlugField(unique=True)
+    mapping_confidence_threshold = models.FloatField(default=0.9,
+        validators=[MinValueValidator(0), MaxValueValidator(1)])
     graph_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     join_code_hash = models.CharField(max_length=64, blank=True)
 

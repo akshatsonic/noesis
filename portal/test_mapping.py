@@ -13,7 +13,7 @@ from .ontology import TEMPLATE, EX
 
 class MappingReviewTests(TestCase):
     def setUp(self):
-        self.tenant = Tenant.objects.create(name='Mapping team', slug='mapping-team')
+        self.tenant = Tenant.objects.create(name='Mapping team', slug='mapping-team', mapping_confidence_threshold=1)
         self.user = get_user_model().objects.create_user('mapper')
         Membership.objects.create(tenant=self.tenant, user=self.user)
         self.client.force_login(self.user)
@@ -85,6 +85,27 @@ class MappingReviewTests(TestCase):
         self.assertContains(queue, 'Atlas depends on Search.')
         self.assertContains(queue, 'pending')
         self.assertEqual(GraphStore().all_claims(self.tenant), [])
+
+    def test_threshold_publishes_high_confidence_and_leaves_lower_for_review(self):
+        self.proposal.delete()
+        self.tenant.mapping_confidence_threshold = .9
+        self.tenant.save()
+        claim = self.sentence_claim()
+        with patch('portal.extraction.urllib.request.build_opener') as build:
+            build.return_value.open.side_effect = self.extraction_response(claim)
+            response = self.client.post(reverse('extract_source', args=[self.tenant.slug, self.source.pk]))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(len(GraphStore().all_claims(self.tenant)), 1)
+        queue = self.client.get(reverse('mapping_queue', args=[self.tenant.slug]))
+        self.assertContains(queue, 'Auto-approved')
+        source = ingest(self.tenant, self.ontology, SourceItem('uncertain', '1', 'Uncertain',
+            self.item.content, 'https://example.com/uncertain'))
+        with patch('portal.extraction.urllib.request.build_opener') as build:
+            build.return_value.open.side_effect = self.extraction_response({**claim, 'confidence': .89})
+            response = self.client.post(reverse('extract_source', args=[self.tenant.slug, source.pk]))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(len(GraphStore().all_claims(self.tenant)), 1)
+        self.assertContains(self.client.get(reverse('mapping_queue', args=[self.tenant.slug])), 'pending')
 
     def test_model_unknown_predicate_cannot_create_a_proposal(self):
         self.proposal.delete()

@@ -37,10 +37,20 @@ def generate_proposals(tenant, ontology, item, chunks):
                     anchor=chunk.anchor, chunk_key=chunk.key, start=start, end=end,
                     line_number=number, confidence=candidate['confidence']))
             proposals.append(proposal)
+            auto_approve(proposal)
     return proposals
 
 
-def decide(proposal, user, action, reason):
+def auto_approve(proposal):
+    threshold = proposal.tenant.mapping_confidence_threshold
+    if proposal.status == 'pending' and proposal.confidence >= threshold:
+        return decide(proposal, None, 'approve',
+            f'Automatically approved: confidence {proposal.confidence:g} >= tenant threshold {threshold:g}.',
+            automatic=True)
+    return proposal
+
+
+def decide(proposal, user, action, reason, *, automatic=False):
     if action not in ('approve', 'reject') or not reason.strip():
         raise ValueError('Choose approve or reject and provide a reason.')
     with transaction.atomic():
@@ -52,7 +62,7 @@ def decide(proposal, user, action, reason):
             raise ValueError('The source or ontology has changed; extract new proposals.')
         if action == 'approve':
             GraphStore().add_proposal_claim(proposal)
-        proposal.status = 'approved' if action == 'approve' else 'rejected'
+        proposal.status = ('auto_approved' if automatic else 'approved') if action == 'approve' else 'rejected'
         proposal.reason = reason.strip()
         proposal.reviewed_by = user
         proposal.reviewed_at = timezone.now()
