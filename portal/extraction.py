@@ -9,9 +9,13 @@ import urllib.request
 from urllib.parse import quote, urlparse
 
 from rdflib import Graph, Literal, OWL, RDF, RDFS, URIRef
+from django.db.models import Q
 
 from .graph import RDFStatement, GraphStore
 from .processing import send_source_content
+
+EXTRACTOR_VERSION = 'sentence-extraction-v2'
+PROMPT_VERSION = 'ontology-evidence-context-v2'
 
 
 class ExtractionError(RuntimeError):
@@ -43,11 +47,16 @@ def _schema(predicates):
         'end': {'type': 'integer', 'minimum': 1},
         'confidence': {'type': 'number', 'minimum': 0, 'maximum': 1},
     }
+    unresolved = {'type': 'array', 'maxItems': 50, 'items': {'type': 'object',
+        'properties': {'reason': {'type': 'string', 'enum': ['missing_context', 'ambiguous_identity',
+            'unsupported_property', 'conflicting_support', 'no_supported_mapping']},
+            'detail': {'type': 'string'}, 'evidence': {'type': 'string'}},
+        'required': ['reason', 'detail', 'evidence'], 'additionalProperties': False}}
     return {'type': 'object', 'properties': {
         'claims': {'type': 'array', 'maxItems': 50, 'items': {
             'type': 'object', 'properties': fields,
             'required': list(fields), 'additionalProperties': False,
-        }}}, 'required': ['claims'], 'additionalProperties': False}
+        }}, 'unresolved': unresolved}, 'required': ['claims', 'unresolved'], 'additionalProperties': False}
 
 
 def _request(tenant, messages, schema):
@@ -88,7 +97,10 @@ def _request(tenant, messages, schema):
             result = json.loads(raw)
             content = (result['message']['content'] if provider == 'ollama'
                        else result['choices'][0]['message']['content'])
-            return json.loads(content)
+            parsed_content = json.loads(content)
+            if isinstance(parsed_content, dict):
+                parsed_content['_noesis_model_version'] = str(result.get('model', ''))
+            return parsed_content
         except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError) as exc:
             raise ExtractionError('Extraction failed. Check model, endpoint and provider response.') from exc
 
@@ -136,13 +148,18 @@ def extract_proposals(tenant, ontology, item, chunks):
     words = {word for word in re.findall(r'\w+', item.content.casefold()) if len(word) > 2}
     known_claims = []
     context_size = 0
-    for claim in effective_claims(tenant, GraphStore().all_claims(tenant)):
+    raw_claims = GraphStore().all_claims(tenant)
+    for claim in effective_claims(tenant, raw_claims):
         if claim.source_revision.source_id == item.source_id:
             continue
         if not words.intersection(re.findall(r'\w+', claim.evidence.text.casefold())):
             continue
         context = {'statement': claim.statement.__dict__, 'evidence': claim.evidence.text,
-                   'source_id': claim.source_revision.source_id}
+                   'source_id': claim.source_revision.source_id, 'revision': claim.source_revision.revision}
+        raw = next((original for original in raw_claims
+            if original.source_revision == claim.source_revision and original.evidence == claim.evidence), claim)
+        context['statement_key'] = raw.statement.key
+        context['entity_iris'] = [raw.statement.subject] + ([] if raw.statement.object_is_literal else [raw.statement.object])
         size = len(json.dumps(context))
         if context_size + size > 4000:
             continue
@@ -179,22 +196,58 @@ def extract_proposals(tenant, ontology, item, chunks):
                 'invent a missing list member to satisfy a stated count. If the wording is ambiguous, '
                 'reduce confidence or abstain. Do not copy context claims into the current chunk. '
                 'If uncertain, emit no claim. Confidence is a heuristic, '
-                'not approval. Return {"claims": []} when no supported mapping exists.')},
+                'not approval. Return an unresolved entry explaining missing_context, ambiguous_identity, '
+                'unsupported_property, conflicting_support or no_supported_mapping when an assertion '
+                'cannot be mapped. Copy its evidence exactly; never invent candidates. Return '
+                '{"claims": [], "unresolved": []} for source text containing no assertions.')},
             {'role': 'user', 'content': json.dumps({'ontology': vocabulary,
                                                    'schema': schema, 'source': chunk.text,
                                                    'document_context': item.content[:12000],
                                                    'known_claims': known_claims})},
         ]
-        result, model = _request(tenant, messages, schema)
-        if not isinstance(result, dict) or not isinstance(result.get('claims'), list) or len(result['claims']) > 50:
-            raise ExtractionError('Extraction response must contain at most 50 claims per chunk.')
-        for claim in result['claims']:
-            proposal = _validate(claim, chunk, tenant, item, classes, objects, literals)
-            marker = (json.dumps(proposal['statement_data'], sort_keys=True), chunk.key,
-                      proposal['start'], proposal['end'])
-            if marker not in seen:
-                seen.add(marker)
-                proposals.append({**proposal, 'model': model})
+        from .dependencies import start_run, finish_run, failure_reason
+        from .graph import key_for
+        from .models import ReviewDecision
+        configuration = {'model': os.environ.get('NOESIS_EXTRACTION_MODEL', 'gemma2:2b'),
+            'provider': os.environ.get('NOESIS_EXTRACTION_PROVIDER', 'ollama'),
+            'base_url': os.environ.get('NOESIS_EXTRACTION_BASE_URL', ''),
+            'extractor_version': EXTRACTOR_VERSION, 'prompt_version': PROMPT_VERSION,
+            'system_prompt_hash': key_for(messages[0]['content']), 'temperature': 0}
+        context_dependencies = [{**context, 'decision_ids': list(ReviewDecision.objects.filter(
+            tenant=tenant, kind__in=['link', 'separate']).filter(
+            Q(subject__in=context['entity_iris']) | Q(object__in=context['entity_iris'])
+        ).values_list('pk', flat=True))} for context in known_claims]
+        run = start_run(tenant, ontology, item, chunk, configuration, context_dependencies)
+        result = None
+        try:
+            result, model = _request(tenant, messages, schema)
+            if not isinstance(result, dict) or not isinstance(result.get('claims'), list) or len(result['claims']) > 50:
+                raise ExtractionError('Extraction response must contain at most 50 claims per chunk.')
+            unresolved_result = result.get('unresolved', [])
+            if not isinstance(unresolved_result, list) or len(unresolved_result) > 50:
+                raise ExtractionError('Extraction unresolved results must be an array of at most 50 entries.')
+            for entry in unresolved_result:
+                if (not isinstance(entry, dict) or entry.get('reason') not in {
+                    'missing_context', 'ambiguous_identity', 'unsupported_property', 'conflicting_support', 'no_supported_mapping'}
+                    or not isinstance(entry.get('evidence'), str) or entry['evidence'] not in chunk.text):
+                    raise ExtractionError('Unresolved extraction evidence must exactly match source text.')
+            for claim in result['claims']:
+                proposal = _validate(claim, chunk, tenant, item, classes, objects, literals)
+                marker = (json.dumps(proposal['statement_data'], sort_keys=True), chunk.key,
+                          proposal['start'], proposal['end'])
+                if marker not in seen:
+                    seen.add(marker)
+                    proposals.append({**proposal, 'model': model, 'run_id': run.pk if run else None})
+            status = 'validated' if result['claims'] else ('unresolved' if unresolved_result else 'empty')
+            reason = unresolved_result[0]['reason'] if unresolved_result else ('' if result['claims'] else 'no_supported_mapping')
+            finish_run(run, status, reason=reason, candidates=result['claims'] + unresolved_result,
+                       model_version=result.get('_noesis_model_version', ''))
+        except Exception as exc:
+            raw_candidates = []
+            if isinstance(result, dict):
+                raw_candidates = [result]
+            finish_run(run, 'failed', reason=failure_reason(exc), detail=str(exc), candidates=raw_candidates)
+            raise
     return proposals
 
 
