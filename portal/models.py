@@ -124,3 +124,9 @@ class MappingProposal(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['tenant', 'source_revision', 'ontology_version', 'fingerprint'], name='unique_mapping_proposal')]
+
+
+# Register lifecycle models while keeping each domain's schema together.
+from .entity_models import KnowledgeEntity, EntityMention, EntityResolutionEvent
+from .dependency_models import ExtractionRun, MappingDependency, ProposalProvenance, ReconsiderationJob
+from .evidence_models import SourceState, SourceChunk, EvidencePolicy, EvidenceSnapshot, SourceLifecycleEvent
