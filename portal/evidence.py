@@ -135,13 +135,14 @@ def expire_evidence(tenant, *, now=None, dry_run=False):
 
 def expire_revision(tenant, revision):
     """Purge an old evidence revision without withdrawing its current successor."""
-    from .dependencies import sanitize_revision
+    from .dependencies import sanitize_revision, notify_revision_expiry
     from .entities import prune_source_mentions
     from .models import MappingProposal
     if revision.tenant_id != tenant.pk:
         raise ValueError('The evidence revision belongs to another tenant.')
     if SourceState.objects.filter(tenant=tenant, current_revision=revision, deleted=False).exists():
         raise ValueError('Use source expiry for the active evidence revision.')
+    notify_revision_expiry(tenant, revision)
     GraphStore().purge_source(tenant, revision.source_id, revision=revision.revision)
     with transaction.atomic():
         MappingProposal.objects.filter(tenant=tenant, source_revision=revision).delete()
