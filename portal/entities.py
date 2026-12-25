@@ -116,12 +116,12 @@ def record_entity_decision(tenant, user, kind, left, right, reason, claims):
     return decision
 
 
-def forget_source_mentions(tenant, source_id):
+def forget_source_mentions(tenant, source_id, *, keep_iris=()):
     """Withdraw source-specific mentions while retaining independently used identities."""
     with transaction.atomic():
-        removed_iris = set(EntityMention.objects.filter(tenant=tenant, source_id=source_id)
-                           .values_list('iri', flat=True))
-        EntityMention.objects.filter(tenant=tenant, source_id=source_id).delete()
+        obsolete = EntityMention.objects.filter(tenant=tenant, source_id=source_id).exclude(iri__in=keep_iris)
+        removed_iris = set(obsolete.values_list('iri', flat=True))
+        obsolete.delete()
         supported_iris = set(EntityMention.objects.filter(tenant=tenant, iri__in=removed_iris)
                              .values_list('iri', flat=True))
         unsupported_iris = removed_iris - supported_iris
@@ -136,11 +136,20 @@ def forget_source_mentions(tenant, source_id):
                 decision.statement_data = {}
                 decision.save(update_fields=['kind', 'subject', 'object', 'reason', 'statement_data'])
         for event in EntityResolutionEvent.objects.filter(tenant=tenant):
-            before = [entry for entry in event.before if entry['source_id'] != source_id]
-            after = [entry for entry in event.after if entry['source_id'] != source_id]
+            before = [entry for entry in event.before if not (
+                entry['source_id'] == source_id and entry['iri'] in removed_iris)]
+            after = [entry for entry in event.after if not (
+                entry['source_id'] == source_id and entry['iri'] in removed_iris)]
             if before != event.before or after != event.after:
                 event.before, event.after = before, after
                 event.save(update_fields=['before', 'after'])
         _reconcile(tenant, list(ReviewDecision.objects.filter(tenant=tenant).order_by('pk')))
         KnowledgeEntity.objects.filter(tenant=tenant, mentions__isnull=True,
                                         original_mentions__isnull=True).delete()
+
+
+def prune_source_mentions(tenant, source_id, claims):
+    """Expire historical references while preserving those still asserted currently."""
+    current = (claim for claim in claims if claim.source_revision.source_id == source_id)
+    keep_iris = {iri for _, iri in _references(current)}
+    forget_source_mentions(tenant, source_id, keep_iris=keep_iris)
