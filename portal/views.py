@@ -165,7 +165,7 @@ def source_list(request, slug):
 @login_required
 def source_original(request, slug, item_id):
     tenant = member_tenant(request, slug)
-    item = get_object_or_404(SourceRevision, tenant=tenant, pk=item_id)
+    item = get_object_or_404(SourceRevision, tenant=tenant, pk=item_id, deleted=False)
     return render(request, 'portal/source_original.html', {'tenant': tenant, 'item': item,
         'lines': list(enumerate(item.content.splitlines(), 1))})
 
@@ -231,10 +231,13 @@ def ontology(request, slug):
                 tenant = Tenant.objects.select_for_update().get(pk=tenant.pk)
                 number = (OntologyVersion.objects.filter(tenant=tenant).order_by('-number')
                           .values_list('number', flat=True).first() or 0) + 1
+                old_ontology = OntologyVersion.objects.filter(tenant=tenant, active=True).first()
                 OntologyVersion.objects.filter(tenant=tenant, active=True).update(active=False)
-                OntologyVersion.objects.create(tenant=tenant, number=number,
+                new_ontology = OntologyVersion.objects.create(tenant=tenant, number=number,
                                                name=form.cleaned_data['name'], source=mode,
                                                rdf_text=graph.serialize(format='turtle'), active=True)
+                from .dependencies import notify_ontology_change
+                notify_ontology_change(tenant, old_ontology.pk if old_ontology else None, new_ontology.pk)
             return redirect('ontology', slug=slug)
     graph = parse_ontology(active.rdf_text) if active else None
     terms = describe(graph) if graph is not None else []

@@ -75,5 +75,7 @@ def review_action(request, slug):
         fields.update(priority=priority, source_id=request.POST.get('source_id', '').strip(),
                       predicate=request.POST.get('predicate', '').strip(),
                       environment=request.POST.get('environment', '').strip(), effective_after=parsed)
-    ReviewDecision.objects.create(**fields)
+    decision = ReviewDecision.objects.create(**fields)
+    from .dependencies import notify_review_change
+    notify_review_change(tenant, decision)
     return redirect('review_queue', slug=slug)

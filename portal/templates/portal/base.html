@@ -31,6 +31,7 @@
       <a href="{% url 'review_queue' tenant.slug %}" {% if route == 'review_queue' %}aria-current="page"{% endif %}>Review claims</a>
       <a href="{% url 'mapping_queue' tenant.slug %}" {% if route == 'mapping_queue' %}aria-current="page"{% endif %}>Ontology mappings</a>
       <a href="{% url 'search' tenant.slug %}" {% if route == 'search' %}aria-current="page"{% endif %}>Search</a>
+      <a href="{% url 'lifecycle' tenant.slug %}" {% if route == 'lifecycle' or route == 'source_lineage' %}aria-current="page"{% endif %}>Knowledge lifecycle</a>
     </nav>
     {% endwith %}
     {% endif %}

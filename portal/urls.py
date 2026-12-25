@@ -1,9 +1,15 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
 
-from . import views, review_views, search_views, mapping_views
+from . import views, review_views, search_views, mapping_views, lifecycle_views
 
 urlpatterns = [
+    path('t/<slug:slug>/lifecycle/', lifecycle_views.lifecycle, name='lifecycle'),
+    path('t/<slug:slug>/lifecycle/jobs/<int:job_id>/run/', lifecycle_views.run_reconsideration, name='run_reconsideration'),
+    path('t/<slug:slug>/lifecycle/expiry/', lifecycle_views.expire_evidence, name='expire_evidence'),
+    path('t/<slug:slug>/ontology/impact/', lifecycle_views.ontology_impact, name='ontology_impact'),
+    path('t/<slug:slug>/content/<int:item_id>/lineage/', lifecycle_views.source_lineage, name='source_lineage'),
+    path('t/<slug:slug>/content/<int:item_id>/delete/', lifecycle_views.delete_evidence_source, name='delete_evidence_source'),
     path('t/<slug:slug>/mappings/', mapping_views.mapping_queue, name='mapping_queue'),
     path('t/<slug:slug>/mappings/<int:proposal_id>/review/', mapping_views.mapping_action, name='mapping_action'),
     path('t/<slug:slug>/content/<int:item_id>/extract/', mapping_views.extract_source, name='extract_source'),
