@@ -119,12 +119,28 @@ def record_entity_decision(tenant, user, kind, left, right, reason, claims):
 def forget_source_mentions(tenant, source_id):
     """Withdraw source-specific mentions while retaining independently used identities."""
     with transaction.atomic():
+        removed_iris = set(EntityMention.objects.filter(tenant=tenant, source_id=source_id)
+                           .values_list('iri', flat=True))
         EntityMention.objects.filter(tenant=tenant, source_id=source_id).delete()
+        supported_iris = set(EntityMention.objects.filter(tenant=tenant, iri__in=removed_iris)
+                             .values_list('iri', flat=True))
+        unsupported_iris = removed_iris - supported_iris
+        # Identity review is itself derived knowledge. Withdraw decisions whose
+        # references have lost their final source, retaining actor/time and event
+        # IDs without retaining the removed source's names in the audit payload.
+        for decision in ReviewDecision.objects.filter(tenant=tenant, kind__in=['link', 'separate']):
+            if decision.subject in unsupported_iris or decision.object in unsupported_iris:
+                decision.kind = 'source_deleted'
+                decision.subject = decision.object = ''
+                decision.reason = 'Identity decision withdrawn after source deletion.'
+                decision.statement_data = {}
+                decision.save(update_fields=['kind', 'subject', 'object', 'reason', 'statement_data'])
         for event in EntityResolutionEvent.objects.filter(tenant=tenant):
             before = [entry for entry in event.before if entry['source_id'] != source_id]
             after = [entry for entry in event.after if entry['source_id'] != source_id]
             if before != event.before or after != event.after:
                 event.before, event.after = before, after
                 event.save(update_fields=['before', 'after'])
+        _reconcile(tenant, list(ReviewDecision.objects.filter(tenant=tenant).order_by('pk')))
         KnowledgeEntity.objects.filter(tenant=tenant, mentions__isnull=True,
                                         original_mentions__isnull=True).delete()
