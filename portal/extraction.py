@@ -175,17 +175,23 @@ def _validate(claim, chunk, tenant, item, classes, objects, literals):
     for name in ('subject', 'predicate', 'object', 'evidence'):
         if not isinstance(claim.get(name), str) or not claim[name].strip():
             raise ExtractionError(f'Extraction claim needs a nonempty {name}.')
+    # Models sometimes punctuate an otherwise verbatim whole source chunk.
+    # Preserve the actual source; only tolerate one added final full stop.
+    evidence = claim['evidence']
+    source_text = chunk.text.strip()
+    if evidence.strip() == source_text + '.' and source_text and not source_text.endswith(('.', '?', '!')):
+        evidence = source_text
     start, end = claim.get('start'), claim.get('end')
     if (type(start) is not int or type(end) is not int or not 0 <= start < end <= len(chunk.text)
-            or chunk.text[start:end] != claim['evidence']):
+            or chunk.text[start:end] != evidence):
         # Models often count characters incorrectly. Resolve a verbatim quote
         # deterministically, but never guess between repeated occurrences.
-        start = chunk.text.find(claim['evidence'])
+        start = chunk.text.find(evidence)
         if start < 0:
             raise ExtractionError('Extraction evidence must exactly match text in the source chunk.')
-        if chunk.text.find(claim['evidence'], start + 1) >= 0:
+        if chunk.text.find(evidence, start + 1) >= 0:
             raise ExtractionError('Extraction evidence occurs more than once; exact source offsets are required.')
-        end = start + len(claim['evidence'])
+        end = start + len(evidence)
     confidence = claim.get('confidence')
     if (type(confidence) not in (int, float) or not math.isfinite(confidence)
             or not 0 <= confidence <= 1):
@@ -198,14 +204,14 @@ def _validate(claim, chunk, tenant, item, classes, objects, literals):
             raise ExtractionError('Type claims must reference a declared ontology class.')
     elif predicate not in objects | literals or literal != (predicate in literals):
         raise ExtractionError('Extraction predicate or object kind is not allowed by the ontology.')
-    if claim['subject'].casefold() not in claim['evidence'].casefold():
+    if claim['subject'].casefold() not in evidence.casefold():
         raise ExtractionError('Extraction subject is not present in its evidence.')
-    if predicate != str(RDF.type) and claim['object'].casefold() not in claim['evidence'].casefold():
+    if predicate != str(RDF.type) and claim['object'].casefold() not in evidence.casefold():
         raise ExtractionError('Extraction object is not present in its evidence.')
     prefix = f'https://noesis.example/entity/{tenant.graph_id}/{quote(item.source_id, safe="")}/'
     subject = URIRef(prefix + quote(claim['subject'].strip().casefold(), safe=''))
     obj = (Literal(claim['object']) if literal else URIRef(claim['object'])
            if predicate == str(RDF.type) else URIRef(prefix + quote(claim['object'].strip().casefold(), safe='')))
     statement = RDFStatement.from_terms(subject, URIRef(predicate), obj)
-    return {'statement_data': statement.__dict__, 'evidence': claim['evidence'],
+    return {'statement_data': statement.__dict__, 'evidence': evidence,
             'chunk_key': chunk.key, 'start': start, 'end': end, 'confidence': float(confidence)}

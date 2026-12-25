@@ -117,6 +117,18 @@ class MappingReviewTests(TestCase):
         self.assertContains(response, 'exactly match', status_code=400)
         self.assertEqual(GraphStore().all_claims(self.tenant), [])
 
+    def test_model_added_final_period_keeps_original_source_evidence(self):
+        self.proposal.delete()
+        source = ingest(self.tenant, self.ontology, SourceItem('no-period', '1', 'No period',
+            'Atlas depends on Search\n', 'https://example.com/no-period'))
+        with patch('portal.extraction.urllib.request.build_opener') as build:
+            build.return_value.open.side_effect = self.extraction_response(self.sentence_claim())
+            response = self.client.post(reverse('extract_source', args=[self.tenant.slug, source.pk]))
+        self.assertEqual(response.status_code, 302)
+        queue = self.client.get(reverse('mapping_queue', args=[self.tenant.slug]))
+        self.assertContains(queue, '<blockquote>Atlas depends on Search</blockquote>', html=True)
+        self.assertContains(queue, 'characters 0–23')
+
     def test_repeated_quote_with_wrong_offsets_is_not_guessed(self):
         self.proposal.delete()
         source = ingest(self.tenant, self.ontology, SourceItem('repeated', '1', 'Repeated quote',

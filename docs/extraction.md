@@ -18,3 +18,5 @@ The service uses [Ollama chat](https://docs.ollama.com/api/chat) with a [structu
 Model output can be semantically wrong even when structurally valid. Review the exact quote before acceptance. Negative assertions and claims requiring inference are intentionally excluded.
 
 If a model miscounts character offsets, Noesis calculates them from a unique verbatim match in the source chunk. Invented or paraphrased quotes are rejected. Repeated quotes require correct offsets so Noesis does not guess which occurrence supports a claim.
+
+If a model adds a single final period to an otherwise identical whole source chunk, Noesis uses the original source text and its actual offsets. This exception does not change words, discard question marks, or normalize arbitrary punctuation.
