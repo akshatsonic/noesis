@@ -7,6 +7,7 @@
 **Status:** ready-for-agent
 
 - [ ] The dataset includes ordinary and multi-step questions, stale sources, conflicts, and source changes.
+- [ ] The dataset covers the phase 3 lifecycle: late context, selective reconsideration, entity merges/splits, retained independent support, correction persistence, and evidence deletion/expiry. Report affected extraction/embedding work as well as answer quality.
 - [ ] Results report grounded accuracy, citation quality, freshness, latency, and cost.
 - [ ] The graph approach is compared against text/vector retrieval on the same questions.
 - [ ] The evaluation identifies release thresholds before a database or model stack is treated as final.

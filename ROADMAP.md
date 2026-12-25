@@ -39,14 +39,27 @@ Then extend each source path:
 
 GitHub indexes selected repositories and branches, current code, and reachable commits with actual diffs. Slack treats a thread as one logical extraction unit and splits long threads only for processing. Confluence uses document structure for chunking. Supported attachments use Docling and retain canonical links to their parent source item.
 
-### 3. Rebuild and measure
+### 3. Establish incremental knowledge and the evidence lifecycle
+
+Build on the existing ingestion and review skeleton so new facts enrich entities without re-extracting every source that mentions them. This phase starts with GitHub and CLI notes; Slack and Confluence remain deferred.
+
+The [phase plan and task checklist](docs/phases/03-incremental-knowledge-and-evidence.md) defines P3.01–P3.11, acceptance criteria, task dependencies, and the Stardog, Palantir, and GraphDB references informing the design:
+
+- Separate source mentions, canonical entities, and stable source-claim identity (P3.01–P3.02).
+- Persist unresolved results, track dependencies, and selectively reconsider affected mappings (P3.03–P3.05).
+- Update changed chunks, formalize evidence retention, and persist extraction provenance (P3.06–P3.08).
+- Preview ontology-change impact, enforce permissions and deletion, and expose/test lineage (P3.09–P3.11).
+
+Start with P3.01–P3.05. The exit demonstration adds a separate Atlas type assertion, resolves identity, and revisits only dependent unresolved mappings while preserving unrelated claims and embeddings. Source evidence remains independently addressable; optional original-file snapshots follow tenant retention policy. This phase is planned, rather than complete through the existing append/context conveniences.
+
+### 4. Rebuild and measure
 
 - [17 Version ontologies and reindex safely](docs/tickets/17-version-ontologies-and-reindex-safely.md)
 - [18 Measure extraction and retrieval quality](docs/tickets/18-measure-extraction-and-retrieval-quality.md)
 
 Full reindex refetches current source data, builds a new graph and vector version, validates it, and switches users after completion. The evaluation compares graph-supported retrieval with a text/vector baseline on the same product questions. Release targets for accuracy, citations, freshness, latency, and cost are set using the first evaluation dataset.
 
-### 4. Later search product
+### 5. Later search product
 
 - [19 Deliver end-user GraphRAG search](docs/tickets/19-deliver-end-user-graphrag-search.md)
 
@@ -67,6 +80,13 @@ flowchart LR
   T03 --> T14[14 Corrections]
   T03 --> T15[15 Entity matches]
   T03 --> T16[16 Conflict rules]
+  T03 --> T20[20 Sentence extraction]
+  T05 --> P3[Phase 3 Incremental knowledge and evidence]
+  T14 --> P3
+  T15 --> P3
+  T16 --> P3
+  T20 --> P3
+  P3 --> T17
   T07 --> T17[17 Reindex]
   T10 --> T17
   T12 --> T17
@@ -90,7 +110,7 @@ flowchart LR
 - Corrections go through the platform API and survive retries and reindexing.
 - Customers can use a provided ontology, extend it, or supply their own. Document which OWL constructs the platform actually interprets.
 - Tenant administrators can inspect all content their tenant's connector ingests. Model processing destinations require tenant approval.
-- A full reindex refetches currently available data; Noesis does not promise retained raw source snapshots.
+- A full reindex refetches currently available data. Phase 3 defines evidence retention and optional original-file snapshots per tenant; retained raw snapshots are not an existing platform guarantee.
 
 ## Decisions to make during implementation
 
@@ -101,4 +121,4 @@ The [glossary](GLOSSARY.md) and [architecture decisions](docs/adr/) are the sour
 
 ## Sentence extraction extension
 
-[20: Map sentences to the customer ontology](docs/tickets/20-map-sentences-to-customer-ontology.md) adds opt-in model extraction and administrator-reviewed publication of grounded claims. CLI `ingest_text --extract` and the source detail extraction action feed **Ontology mappings**. All model claims need approval; model quality remains subject to ticket 18 evaluation.
+[20: Map sentences to the customer ontology](docs/tickets/20-map-sentences-to-customer-ontology.md) adds opt-in model extraction and confidence-based publication of grounded claims. CLI `ingest_text --extract` and the source detail extraction action feed **Ontology mappings**. Validated proposals at or above the tenant threshold publish automatically; lower-confidence proposals need review. This is an input to phase 3, and model quality remains subject to ticket 18 evaluation.
