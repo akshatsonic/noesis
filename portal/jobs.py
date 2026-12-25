@@ -31,7 +31,7 @@ def run_job(tenant, job_id, *, retry_failed=False):
             return job
         if job.status == 'failed' and not retry_failed:
             return job
-        run = job.run
+        run = job.result_run if job.status == 'failed' and job.result_run_id else job.run
         source, ontology = run.source_revision, run.ontology_version
         latest = ExtractionRun.objects.filter(tenant=tenant, source_revision=source,
             ontology_version=ontology, chunk_key=run.chunk_key).order_by('-pk').first()
@@ -58,6 +58,8 @@ def run_job(tenant, job_id, *, retry_failed=False):
         job.status, job.last_error, job.result_run = 'succeeded', '', result
     except Exception as exc:
         job.status, job.last_error = 'failed', str(exc)
+        job.result_run = ExtractionRun.objects.filter(tenant=tenant, source_revision=source,
+            chunk_key=run.chunk_key, created_at__gte=now).order_by('-pk').first()
     job.finished_at = timezone.now()
     job.lease_expires_at = None
     job.save(update_fields=['status', 'last_error', 'result_run', 'finished_at', 'lease_expires_at'])

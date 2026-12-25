@@ -75,3 +75,24 @@ class ReconsiderationWorkflowTests(TestCase):
         from django.core.management.base import CommandError
         with self.assertRaises(CommandError):
             call_command('process_reconsiderations', tenant_slug='other-team', stdout=StringIO())
+
+    def test_failed_attempt_is_retryable_without_reindexing_source(self):
+        source = self.source('atlas-retry', 'Atlas depends on Search.')
+        self.request_extraction(source, {'claims': [], 'unresolved': []})
+        self.source('atlas-type', 'Product: Atlas')
+        claim = {'subject': 'Atlas', 'predicate': 'https://example.com/unsupported', 'object': 'Search',
+            'object_is_literal': False, 'evidence': source.content, 'start': 0, 'end': 24, 'confidence': .95}
+        with patch('portal.extraction.urllib.request.build_opener') as build:
+            build.return_value.open.side_effect = self.responses({'claims': [claim], 'unresolved': []})
+            output = StringIO()
+            call_command('process_reconsiderations', tenant_slug=self.tenant.slug, stdout=output)
+        self.assertIn('failed', output.getvalue())
+        before = self.embed.call_count
+        claim['predicate'] = str(EX.dependsOn)
+        with patch('portal.extraction.urllib.request.build_opener') as build:
+            build.return_value.open.side_effect = self.responses({'claims': [claim], 'unresolved': []})
+            output = StringIO()
+            call_command('process_reconsiderations', tenant_slug=self.tenant.slug,
+                         retry_failed=True, stdout=output)
+        self.assertIn('succeeded (attempt 2)', output.getvalue())
+        self.assertEqual(before, self.embed.call_count)
