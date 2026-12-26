@@ -486,14 +486,26 @@ class GraphStore:
                tenant_key=tenant_key).consume()
 
     def purge_source(self, tenant, source_id, *, revision=None):
-        """Remove source text, evidence and vectors, including historical revisions."""
+        """Scrub source evidence and vectors, including historical revisions.
+
+        Keep an empty Evidence tombstone instead of deleting a vector-indexed
+        node. Memgraph can retain a deleted node in its vector index until the
+        index refreshes; removing its embedding first makes the purge immediate
+        and keeps later vector searches healthy.
+        """
         tenant_key = str(tenant.graph_id)
         def write(tx):
-            for relation, label in (('HAS_CLAIM', 'Claim'), ('HAS_EVIDENCE', 'Evidence')):
-                tx.run(f'''MATCH(r:SourceRevision {{tenant_key:$tenant_key, source_id:$source_id}})
-                    -[:{relation}]->(n:{label})
-                    WHERE $revision IS NULL OR r.revision=$revision DETACH DELETE n''',
-                    tenant_key=tenant_key, source_id=source_id, revision=revision).consume()
+            tx.run('''MATCH(r:SourceRevision {tenant_key:$tenant_key, source_id:$source_id})
+                -[rel:HAS_EVIDENCE]->(e:Evidence)
+                WHERE $revision IS NULL OR r.revision=$revision
+                SET e.active=false, e.text='', e.anchor='', e.context_json='{}',
+                    e.mapped=false, e.embedding=null
+                DELETE rel''', tenant_key=tenant_key, source_id=source_id,
+                revision=revision).consume()
+            tx.run('''MATCH(r:SourceRevision {tenant_key:$tenant_key, source_id:$source_id})
+                -[:HAS_CLAIM]->(c:Claim)
+                WHERE $revision IS NULL OR r.revision=$revision DETACH DELETE c''',
+                tenant_key=tenant_key, source_id=source_id, revision=revision).consume()
             tx.run('''MATCH(r:SourceRevision {tenant_key:$tenant_key,source_id:$source_id})
                 WHERE $revision IS NULL OR r.revision=$revision
                 DETACH DELETE r''', tenant_key=tenant_key, source_id=source_id, revision=revision).consume()
