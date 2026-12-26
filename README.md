@@ -19,7 +19,47 @@ The portal also supports selected GitHub branch ingestion, durable claim review,
 
 Code is retained as searchable evidence. Graph extraction currently maps explicit ontology `key: value` lines, including declarations in code documentation; it does not infer arbitrary code semantics. Search combines text/vector matching with a graph expansion and uses reviewed claims. Vector provider failures fall back to claim text matching with a visible notice. GitHub history and automatic background sync, large/binary file parsing, full reindex orchestration, and retrieval quality measurement remain planned.
 
-## Run locally
+## Install with Docker Compose
+
+This Compose setup runs the portal, Memgraph, and Ollama on one computer. It binds the portal to `127.0.0.1`. It stores portal records, graph data, and local models in Docker volumes.
+
+1. Install Docker Desktop or Docker Engine with the Compose plugin.
+2. Clone this repository and enter its directory:
+
+   ```sh
+   git clone https://github.com/akshatsonic/noesis.git
+   cd noesis
+   ```
+
+3. Copy the example settings file:
+
+   ```sh
+   cp .env.example .env
+   ```
+
+4. Replace `NOESIS_SECRET_KEY` in `.env` with a private value.
+5. Build and start the services:
+
+   ```sh
+   docker compose up --build -d
+   ```
+
+   The web service runs database migrations when it starts.
+
+6. Download the default local models:
+
+   ```sh
+   docker compose exec ollama ollama pull embeddinggemma
+   docker compose exec ollama ollama pull gemma2:2b
+   ```
+
+7. Open <http://127.0.0.1:8000/>. Create an account and tenant. Then activate an ontology and select **Index example item**.
+
+Run `docker compose ps` to check the services. Run `docker compose logs -f web` to view portal logs. Run `docker compose down` to stop the services. This keeps their data volumes. Run `docker compose down -v` only when you want to delete the portal database, graph data, and local model files.
+
+This setup uses Django's development server, SQLite, and the development secret in `.env`. Keep it on a local computer. Do not expose it to the internet. Use production Django settings and a production database before deployment.
+
+## Run from source
 
 Install [Python 3.10+](https://www.python.org/downloads/), [Docker](https://docs.docker.com/get-docker/), and [Ollama](https://ollama.com/download). Memgraph runs in Docker; Ollama runs the local embedding model.
 
