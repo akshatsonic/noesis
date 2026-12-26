@@ -95,7 +95,7 @@ class EvidenceRecord:
     mapped: bool
     embedding: list[float]
     statement: RDFStatement | None = None
-    context: dict = None
+    context: dict | None = None
     chunk_key: str = ''
 
 
@@ -105,7 +105,7 @@ class EvidenceView:
     text: str
     anchor: str
     mapped: bool
-    context: dict = None
+    context: dict | None = None
     chunk_key: str = ''
 
 
@@ -163,6 +163,30 @@ r.revision AS revision, r.canonical_url AS canonical_url, c.status AS status'''
 
 
 class GraphStore:
+    def current_revision(self, tenant, source_id):
+        with _driver() as driver, driver.session() as session:
+            rows = list(session.run('''MATCH (r:SourceRevision {tenant_key:$tenant_key, source_id:$source_id})
+                -[:HAS_EVIDENCE]->(e:Evidence)
+                WHERE r.deleted=false AND e.active=true
+                RETURN DISTINCT r.revision AS revision LIMIT 2''',
+                tenant_key=str(tenant.graph_id), source_id=source_id))
+        if len(rows) > 1:
+            raise ValueError('Source has multiple active revisions; reconcile it before appending.')
+        return rows[0]['revision'] if rows else None
+
+    def relink_revision(self, tenant, source_id, revision, old_url, new_url):
+        """Repair a source URL without changing its claims or evidence identity."""
+        revision_key = key_for(str(tenant.graph_id), source_id, revision)
+        def write(tx):
+            tx.run('''MATCH (r:SourceRevision {key:$key})
+                SET r.canonical_url=$new_url
+                WITH r MATCH (r)-[:HAS_EVIDENCE]->(e:Evidence)
+                WHERE e.anchor STARTS WITH $old_url
+                SET e.anchor=$new_url + substring(e.anchor, size($old_url))''',
+                key=revision_key, old_url=old_url, new_url=new_url).consume()
+        with _driver() as driver, driver.session() as session:
+            session.execute_write(write)
+
     def vector_index_info(self):
         with _driver() as driver, driver.session() as session:
             return next((row.data() for row in session.run('SHOW VECTOR INDEX INFO')
@@ -191,9 +215,12 @@ class GraphStore:
 
         def write(tx):
             existing = tx.run('MATCH (r:SourceRevision {key: $key}) '
-                              'RETURN r.ingested AS ingested, r.deleted AS deleted',
+                              'OPTIONAL MATCH (r)-[:HAS_EVIDENCE]->(e:Evidence) WHERE e.active=true '
+                              'RETURN r.ingested AS ingested, r.deleted AS deleted, '
+                              'r.ontology_key AS ontology_key, count(e) AS active_evidence',
                               key=revision_key).single()
-            if existing and existing['ingested'] and not existing['deleted']:
+            if (existing and existing['ingested'] and not existing['deleted']
+                    and existing['active_evidence'] and existing['ontology_key'] == ontology_key):
                 return False
             tx.run('MERGE (t:Tenant {key: $key}) SET t.slug = $slug',
                    key=tenant_key, slug=tenant.slug).consume()
@@ -330,6 +357,86 @@ class GraphStore:
         with _driver() as driver, driver.session() as session:
             return session.execute_write(write)
 
+    def add_proposal_claim(self, proposal):
+        """Publish a reviewed mapping only against still-active source evidence."""
+        tenant_key = str(proposal.tenant.graph_id)
+        source = proposal.source_revision
+        revision_key = key_for(tenant_key, source.source_id, source.revision)
+        ontology_key = key_for(tenant_key, 'ontology', proposal.ontology_version.number)
+        statement = RDFStatement(**proposal.statement_data)
+        statement_key = key_for(tenant_key, statement.key)
+        source_evidence_key = key_for(revision_key, proposal.line_number)
+        evidence_key = key_for(revision_key, 'proposal', proposal.fingerprint)
+        claim_key = key_for(evidence_key, statement_key)
+
+        def write(tx):
+            current = tx.run('''MATCH (r:SourceRevision {key: $revision_key})-[:HAS_EVIDENCE]->(e:Evidence {key: $evidence_key})
+                WHERE r.deleted = false AND e.active = true AND r.ontology_key = $ontology_key
+                RETURN r.key AS key''', revision_key=revision_key,
+                evidence_key=source_evidence_key, ontology_key=ontology_key).single()
+            if current is None:
+                raise ValueError('This source revision is no longer current; extract again.')
+            tx.run('''MATCH (r:SourceRevision {key:$revision_key})-[:HAS_EVIDENCE]->(e:Evidence)
+                WHERE e.line_number >= $first AND e.line_number <= $last
+                SET e.mapped=true''', revision_key=revision_key,
+                first=proposal.line_number,
+                last=proposal.line_number + proposal.evidence.count('\n')).consume()
+            tx.run('''MATCH (r:SourceRevision {key:$revision_key})-[:HAS_EVIDENCE]->(original:Evidence {key:$original_key})
+                SET original.mapped=true
+                MERGE (e:Evidence {key:$evidence_key})
+                SET e.tenant_key=$tenant_key, e.active=true, e.mapped=true,
+                    e.line_number=$line_number, e.text=$text, e.anchor=$anchor,
+                    e.chunk_key=$chunk_key, e.context_json=$context,
+                    e.embedding=original.embedding, e.embedding_model=original.embedding_model,
+                    e.embedding_provider=original.embedding_provider,
+                    e.embedding_dimensions=original.embedding_dimensions
+                MERGE (r)-[:HAS_EVIDENCE]->(e)''',
+                revision_key=revision_key, original_key=source_evidence_key, evidence_key=evidence_key,
+                tenant_key=tenant_key, line_number=proposal.line_number, text=proposal.evidence,
+                anchor=proposal.anchor, chunk_key=proposal.chunk_key,
+                context=json.dumps({'start':proposal.start, 'end':proposal.end, 'mapping_proposal':proposal.pk})).consume()
+            tx.run('''MERGE (st:Statement {key: $key})
+                SET st.tenant_key=$tenant_key, st.subject_value=$subject,
+                    st.subject_kind=$subject_kind, st.predicate_iri=$predicate,
+                    st.object_value=$object, st.object_is_literal=$literal,
+                    st.object_kind=$object_kind, st.datatype_iri=$datatype,
+                    st.language=$language, st.blank_node_scope=$scope''',
+                key=statement_key, tenant_key=tenant_key, subject=statement.subject,
+                subject_kind=statement.subject_kind, predicate=statement.predicate,
+                object=statement.object, literal=statement.object_is_literal,
+                object_kind=statement.object_kind, datatype=statement.datatype_iri,
+                language=statement.language, scope=statement.blank_node_scope).consume()
+            tx.run('''MATCH (st:Statement {key:$statement_key})
+                MERGE (subject:Entity {key:$subject_key})
+                SET subject.value=$subject, subject.kind=$subject_kind, subject.tenant_key=$tenant_key
+                MERGE (st)-[:SUBJECT]->(subject)''',
+                statement_key=statement_key, subject_key=key_for(tenant_key, statement.subject_kind, statement.subject),
+                subject=statement.subject, subject_kind=statement.subject_kind, tenant_key=tenant_key).consume()
+            if not statement.object_is_literal:
+                tx.run('''MATCH (st:Statement {key:$statement_key})-[:SUBJECT]->(subject:Entity)
+                    MERGE (object:Entity {key:$object_key})
+                    SET object.value=$object, object.kind=$object_kind, object.tenant_key=$tenant_key
+                    MERGE (st)-[:OBJECT]->(object)
+                    MERGE (subject)-[rel:RDF_RELATION {statement_key:$statement_key}]->(object)
+                    SET rel.predicate_iri=$predicate''',
+                    statement_key=statement_key, object_key=key_for(tenant_key, statement.object_kind, statement.object),
+                    object=statement.object, object_kind=statement.object_kind,
+                    tenant_key=tenant_key, predicate=statement.predicate).consume()
+            tx.run('''MATCH (r:SourceRevision {key:$revision_key}),
+                    (e:Evidence {key:$evidence_key}), (st:Statement {key:$statement_key}),
+                    (o:OntologyVersion {key:$ontology_key})
+                SET e.mapped=true
+                MERGE (c:Claim {key:$claim_key})
+                SET c.tenant_key=$tenant_key, c.status='extracted'
+                MERGE (r)-[:HAS_CLAIM]->(c)
+                MERGE (c)-[:ASSERTS]->(st)
+                MERGE (c)-[:SUPPORTED_BY]->(e)
+                MERGE (c)-[:MAPPED_UNDER]->(o)''', revision_key=revision_key,
+                evidence_key=evidence_key, statement_key=statement_key,
+                ontology_key=ontology_key, claim_key=claim_key, tenant_key=tenant_key).consume()
+        with _driver() as driver, driver.session() as session:
+            session.execute_write(write)
+
     def delete_source(self, tenant, source_id):
         """Tombstone every revision and withdraw claims and vectors for a source item."""
         def delete(tx):
@@ -350,6 +457,61 @@ class GraphStore:
             return row['deleted']
         with _driver() as driver, driver.session() as session:
             return session.execute_write(delete)
+
+    def withdraw_proposal_claims(self, tenant, proposal_ids):
+        """Withdraw only evidence originating from invalidated mapping proposals."""
+        tenant_key = str(tenant.graph_id)
+        proposal_ids = set(proposal_ids)
+        def write(tx):
+            keys = [row['key'] for row in tx.run('''MATCH (e:Evidence {tenant_key:$tenant_key})
+                RETURN e.key AS key,e.context_json AS context''', tenant_key=tenant_key)
+                if json.loads(row['context'] or '{}').get('mapping_proposal') in proposal_ids]
+            if not keys:
+                return
+            tx.run('''MATCH (c:Claim {tenant_key:$tenant_key})-[:SUPPORTED_BY]->(e:Evidence)
+                WHERE e.key IN $keys DETACH DELETE c''', tenant_key=tenant_key, keys=keys).consume()
+            tx.run('MATCH(e:Evidence) WHERE e.key IN $keys SET e.active=false', keys=keys).consume()
+            self._clean_orphans(tx, tenant_key)
+        with _driver() as driver, driver.session() as session:
+            session.execute_write(write)
+
+    @staticmethod
+    def _clean_orphans(tx, tenant_key):
+        keys = [row['key'] for row in tx.run('''MATCH (st:Statement {tenant_key:$tenant_key})
+            WHERE NOT (st)<-[:ASSERTS]-(:Claim) RETURN st.key AS key''', tenant_key=tenant_key)]
+        if keys:
+            tx.run('MATCH ()-[rel:RDF_RELATION]->() WHERE rel.statement_key IN $keys DELETE rel', keys=keys).consume()
+            tx.run('MATCH(st:Statement) WHERE st.key IN $keys DETACH DELETE st', keys=keys).consume()
+        tx.run('''MATCH(e:Entity {tenant_key:$tenant_key}) WHERE NOT (e)--() DETACH DELETE e''',
+               tenant_key=tenant_key).consume()
+
+    def purge_source(self, tenant, source_id, *, revision=None):
+        """Scrub source evidence and vectors, including historical revisions.
+
+        Keep an empty Evidence tombstone instead of deleting a vector-indexed
+        node. Memgraph can retain a deleted node in its vector index until the
+        index refreshes; removing its embedding first makes the purge immediate
+        and keeps later vector searches healthy.
+        """
+        tenant_key = str(tenant.graph_id)
+        def write(tx):
+            tx.run('''MATCH(r:SourceRevision {tenant_key:$tenant_key, source_id:$source_id})
+                -[rel:HAS_EVIDENCE]->(e:Evidence)
+                WHERE $revision IS NULL OR r.revision=$revision
+                SET e.active=false, e.text='', e.anchor='', e.context_json='{}',
+                    e.mapped=false, e.embedding=null
+                DELETE rel''', tenant_key=tenant_key, source_id=source_id,
+                revision=revision).consume()
+            tx.run('''MATCH(r:SourceRevision {tenant_key:$tenant_key, source_id:$source_id})
+                -[:HAS_CLAIM]->(c:Claim)
+                WHERE $revision IS NULL OR r.revision=$revision DETACH DELETE c''',
+                tenant_key=tenant_key, source_id=source_id, revision=revision).consume()
+            tx.run('''MATCH(r:SourceRevision {tenant_key:$tenant_key,source_id:$source_id})
+                WHERE $revision IS NULL OR r.revision=$revision
+                DETACH DELETE r''', tenant_key=tenant_key, source_id=source_id, revision=revision).consume()
+            self._clean_orphans(tx, tenant_key)
+        with _driver() as driver, driver.session() as session:
+            session.execute_write(write)
 
     def claims_for_revision(self, tenant, source_id, revision):
         revision_key = key_for(str(tenant.graph_id), source_id, revision)
@@ -385,6 +547,31 @@ class GraphStore:
         with _driver() as driver, driver.session() as session:
             return [_claim_from_row(row) for row in session.run(
                 query, tenant_key=str(tenant.graph_id), predicate=predicate)]
+
+    def all_claims(self, tenant):
+        """Current source claims for a tenant, retaining all evidence for review."""
+        query = f'''MATCH (r:SourceRevision {{tenant_key: $tenant_key}})-[:HAS_CLAIM]->(c:Claim)
+            MATCH (c)-[:ASSERTS]->(st:Statement)
+            MATCH (c)-[:SUPPORTED_BY]->(e:Evidence)
+            MATCH (c)-[:MAPPED_UNDER]->(o:OntologyVersion)
+            WHERE r.deleted = false AND e.active = true
+            RETURN {CLAIM_FIELDS} ORDER BY r.source_id, e.line_number'''
+        with _driver() as driver, driver.session() as session:
+            return [_claim_from_row(row) for row in session.run(
+                query, tenant_key=str(tenant.graph_id))]
+
+    def text_search(self, tenant, terms, limit=20):
+        """Find current evidence using bound literal search terms."""
+        query = '''MATCH (e:Evidence {tenant_key: $tenant_key})
+            WHERE e.active = true AND any(term IN $terms WHERE toLower(e.text) CONTAINS term)
+            RETURN e.line_number AS line_number, e.text AS text, e.anchor AS anchor,
+                   e.mapped AS mapped, e.context_json AS context_json, e.chunk_key AS chunk_key
+            ORDER BY e.anchor LIMIT $limit'''
+        with _driver() as driver, driver.session() as session:
+            return [EvidenceView(row['line_number'], row['text'], row['anchor'], row['mapped'],
+                                 json.loads(row['context_json'] or '{}'), row['chunk_key'] or '')
+                    for row in session.run(query, tenant_key=str(tenant.graph_id),
+                                           terms=sorted(terms), limit=limit)]
 
     def vector_search(self, tenant, query_vector, limit=10):
         # The index is global. Fetch its full local capacity before tenant filtering.

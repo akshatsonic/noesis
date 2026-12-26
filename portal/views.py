@@ -17,7 +17,7 @@ from .ontology import OntologyError, TEMPLATE, describe, describe_graph, parse_o
 from .ingestion import EXAMPLE_CONTENT, example_item, ingest
 from .graph import GraphStore
 from .connectors.api import ConnectorError, registry
-from .connectors.sync import install_source, sync_source
+from .connectors.sync import install_source, sync_source, validate_tenant_credentials
 import json
 import logging
 
@@ -163,6 +163,14 @@ def source_list(request, slug):
 
 
 @login_required
+def source_original(request, slug, item_id):
+    tenant = member_tenant(request, slug)
+    item = get_object_or_404(SourceRevision, tenant=tenant, pk=item_id, deleted=False)
+    return render(request, 'portal/source_original.html', {'tenant': tenant, 'item': item,
+        'lines': list(enumerate(item.content.splitlines(), 1))})
+
+
+@login_required
 def source_revision(request, slug, item_id):
     tenant = member_tenant(request, slug)
     item = get_object_or_404(SourceRevision, tenant=tenant, pk=item_id, deleted=False)
@@ -223,10 +231,13 @@ def ontology(request, slug):
                 tenant = Tenant.objects.select_for_update().get(pk=tenant.pk)
                 number = (OntologyVersion.objects.filter(tenant=tenant).order_by('-number')
                           .values_list('number', flat=True).first() or 0) + 1
+                old_ontology = OntologyVersion.objects.filter(tenant=tenant, active=True).first()
                 OntologyVersion.objects.filter(tenant=tenant, active=True).update(active=False)
-                OntologyVersion.objects.create(tenant=tenant, number=number,
+                new_ontology = OntologyVersion.objects.create(tenant=tenant, number=number,
                                                name=form.cleaned_data['name'], source=mode,
                                                rdf_text=graph.serialize(format='turtle'), active=True)
+                from .dependencies import notify_ontology_change
+                notify_ontology_change(tenant, old_ontology.pk if old_ontology else None, new_ontology.pk)
             return redirect('ontology', slug=slug)
     graph = parse_ontology(active.rdf_text) if active else None
     terms = describe(graph) if graph is not None else []
@@ -262,8 +273,16 @@ def connectors(request, slug):
         source_key = request.POST.get('source_key', '').strip()
         try:
             config = json.loads(config_text)
+            if connector_key == 'github' and request.POST.get('github_repository', '').strip():
+                config = {'repository': request.POST['github_repository'].strip(),
+                          'branch': request.POST.get('github_branch', '').strip()}
+                token_env = request.POST.get('github_token_env', '').strip()
+                if token_env:
+                    config['token_env'] = token_env
+                config_text = json.dumps(config, indent=2)
             if not isinstance(config, dict):
                 raise ConnectorError('Connector configuration must be a JSON object.')
+            validate_tenant_credentials(tenant, connector_key, config)
             connector = registry.get(connector_key)
             try:
                 discovered = connector.discover_sources(config)

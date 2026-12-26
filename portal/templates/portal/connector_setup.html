@@ -10,6 +10,12 @@
   <label for="connector-key">Connector</label><select id="connector-key" name="connector_key">
     {% for connector in connectors %}<option value="{{ connector.key }}" {% if selected_connector == connector.key %}selected{% endif %}>{{ connector.name }} ({{ connector.key }})</option>{% endfor %}
   </select>
+  <fieldset><legend>GitHub selection</legend>
+    <p>Choose GitHub above, then enter the repository and branch. These fields override the JSON configuration when a repository is entered.</p>
+    <label for="github-repository">Repository (owner/repository)</label><input id="github-repository" name="github_repository" placeholder="octocat/Hello-World">
+    <label for="github-branch">Branch</label><input id="github-branch" name="github_branch" placeholder="main">
+    <label for="github-token-env">Server token variable (optional for public repositories)</label><input id="github-token-env" name="github_token_env" placeholder="NOESIS_GITHUB_TOKEN">
+  </fieldset>
   <label for="config-json">Tenant connector configuration (JSON)</label>
   <textarea id="config-json" name="config_json" rows="9" spellcheck="false">{{ config_json }}</textarea>
   {% if discovered %}<label for="source-key">Discovered source</label><select id="source-key" name="source_key">
@@ -18,6 +24,7 @@
   {% else %}<button name="action" value="discover">Discover sources</button>{% endif %}
 </form>
 {% if discovered %}<ul>{% for source in discovered %}<li>{{ source.key }} · {{ source.title }} · <a href="{{ source.canonical_url }}">{{ source.canonical_url }}</a></li>{% endfor %}</ul>{% endif %}
+<p>For GitHub choose <code>github</code> and enter <code>{"repository":"owner/repository","branch":"main"}</code>. For private repositories add <code>"token_env":"NOESIS_GITHUB_TOKEN"</code> and set that variable on the server to a GitHub token with Contents read permission. Only the selected branch is scanned. UTF-8 text files up to 1 MB are indexed; binary files, empty files, symlinks and submodules are skipped.</p>
 <p>The Release bulletin example uses an offline fixture. Its discovered source is independent of GitHub, Slack and Confluence.</p>
 </section>
 <section class="panel"><h2>Installed sources</h2>

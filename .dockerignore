@@ -1,0 +1,10 @@
+.git
+.venv
+.mypy_cache
+.scratch
+__pycache__
+*.py[cod]
+db.sqlite3
+.env
+frontend/node_modules
+

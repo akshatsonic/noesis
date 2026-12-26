@@ -1,0 +1,12 @@
+{% extends 'portal/base.html' %}
+{% block title %}Ontology mappings{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Ontology mapping proposals</h1><p>Mappings at or above confidence {{ tenant.mapping_confidence_threshold }} publish automatically. Lower confidence mappings need review. Confidence is a model estimate, not a calibrated probability.</p></div>
+<section class="panel"><h2>Automatic approval threshold</h2><form method="post">{% csrf_token %}{{ threshold_form.as_p }}<button>Save threshold and process pending mappings</button></form><p>Existing approvals and rejections stay unchanged. Automatic decisions record the confidence and threshold.</p></section>
+{% for proposal in proposals %}<section class="panel">
+<h2>{{ proposal.source_revision.title }} · {% if proposal.status == 'auto_approved' %}Auto-approved{% else %}{{ proposal.status }}{% endif %}</h2>
+<p>{{ proposal.statement_data.subject }} → {{ proposal.statement_data.predicate }} → {{ proposal.statement_data.object }}</p>
+<blockquote>{{ proposal.evidence }}</blockquote><p><a href="{{ proposal.anchor }}">Evidence</a> · chunk {{ proposal.chunk_key }} · characters {{ proposal.start }}–{{ proposal.end }} · ontology {{ proposal.ontology_version.number }} · confidence {{ proposal.confidence }}</p>
+{% if proposal.status == 'pending' %}<form method="post" action="{% url 'mapping_action' tenant.slug proposal.pk %}">{% csrf_token %}<label>Reason <input name="reason" required></label><button name="action" value="approve">Approve mapping</button><button name="action" value="reject">Reject mapping</button></form>{% else %}<p>{% if proposal.reviewed_by %}{{ proposal.reviewed_by }}{% else %}System{% endif %} · {{ proposal.reviewed_at }} · {{ proposal.reason }}</p>{% endif %}
+</section>{% empty %}<p>No proposals. Extract sentences using the CLI or a source item's extraction action.</p>{% endfor %}
+{% endblock %}

@@ -8,6 +8,10 @@ class PortalConfig(AppConfig):
     def ready(self):
         from .connectors.api import registry
         from .connectors.release_bulletin import ReleaseBulletinConnector
+        from .connectors.github import GitHubConnector
 
         if not registry.contains('release-bulletin', load=False):
             registry.register(ReleaseBulletinConnector())
+
+        if not registry.contains('github', load=False):
+            registry.register(GitHubConnector())

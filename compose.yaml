@@ -1,4 +1,38 @@
 services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NOESIS_SECRET_KEY: ${NOESIS_SECRET_KEY:-local-compose-change-this-key}
+      NOESIS_DEBUG: ${NOESIS_DEBUG:-1}
+      NOESIS_ALLOWED_HOSTS: ${NOESIS_ALLOWED_HOSTS:-127.0.0.1,localhost,web}
+      NOESIS_DATABASE_PATH: /data/db.sqlite3
+      NOESIS_MEMGRAPH_URI: bolt://memgraph:7687
+      NOESIS_EMBEDDING_BASE_URL: http://ollama:11434
+      NOESIS_EXTRACTION_BASE_URL: http://ollama:11434
+      NOESIS_EMBEDDING_MODEL: ${NOESIS_EMBEDDING_MODEL:-embeddinggemma}
+      NOESIS_EXTRACTION_MODEL: ${NOESIS_EXTRACTION_MODEL:-gemma2:2b}
+    ports:
+      - "127.0.0.1:${NOESIS_HTTP_PORT:-8000}:8000"
+    volumes:
+      - portal_data:/data
+    depends_on:
+      memgraph:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    command:
+      - sh
+      - -c
+      - python manage.py migrate --noinput && python manage.py runserver 0.0.0.0:8000
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/login/', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
   memgraph:
     image: memgraph/memgraph:3.14.0
     ports:
@@ -13,6 +47,17 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+  ollama:
+    image: ollama/ollama:0.40.26
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
   memgraph-test:
     image: memgraph/memgraph:3.14.0
     profiles: ["test"]
@@ -29,4 +74,6 @@ services:
       retries: 20
 
 volumes:
+  portal_data:
   memgraph_data:
+  ollama_data:

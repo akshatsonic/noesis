@@ -1,11 +1,14 @@
 from django.conf import settings
 from django.db import models
+from django.core.validators import MinValueValidator, MaxValueValidator
 import uuid
 
 
 class Tenant(models.Model):
     name = models.CharField(max_length=120)
     slug = models.SlugField(unique=True)
+    mapping_confidence_threshold = models.FloatField(default=0.9,
+        validators=[MinValueValidator(0), MaxValueValidator(1)])
     graph_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     join_code_hash = models.CharField(max_length=64, blank=True)
 
@@ -79,3 +82,51 @@ class OntologyVersion(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['tenant', 'number'], name='unique_ontology_version')]
+
+
+class ReviewDecision(models.Model):
+    """Append-only, tenant-owned human decisions independent of graph generations."""
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
+    kind = models.CharField(max_length=30)
+    source_id = models.CharField(max_length=255, blank=True)
+    statement_key = models.CharField(max_length=64, blank=True)
+    statement_data = models.JSONField(default=dict, blank=True)
+    subject = models.TextField(blank=True)
+    predicate = models.TextField(blank=True)
+    object = models.TextField(blank=True)
+    environment = models.CharField(max_length=120, blank=True)
+    effective_after = models.DateTimeField(null=True, blank=True)
+    priority = models.IntegerField(default=0)
+    reason = models.TextField()
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class MappingProposal(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
+    source_revision = models.ForeignKey(SourceRevision, on_delete=models.CASCADE)
+    ontology_version = models.ForeignKey(OntologyVersion, on_delete=models.PROTECT)
+    fingerprint = models.CharField(max_length=64)
+    statement_data = models.JSONField()
+    evidence = models.TextField()
+    anchor = models.URLField(max_length=2000)
+    chunk_key = models.CharField(max_length=255)
+    start = models.PositiveIntegerField()
+    end = models.PositiveIntegerField()
+    line_number = models.PositiveIntegerField()
+    confidence = models.FloatField()
+    status = models.CharField(max_length=20, default='pending')
+    reason = models.TextField(blank=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    reviewed_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['tenant', 'source_revision', 'ontology_version', 'fingerprint'], name='unique_mapping_proposal')]
+
+
+# Register lifecycle models while keeping each domain's schema together.
+from .entity_models import KnowledgeEntity, EntityMention, EntityResolutionEvent
+from .dependency_models import ExtractionRun, MappingDependency, ProposalProvenance, ReconsiderationJob
+from .evidence_models import SourceState, SourceChunk, EvidencePolicy, EvidenceSnapshot, SourceLifecycleEvent

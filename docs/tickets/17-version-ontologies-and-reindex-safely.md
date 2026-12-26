@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+**Additional phase gate:** [Phase 3: Incremental knowledge and evidence lifecycle](../phases/03-incremental-knowledge-and-evidence.md), including ontology impact planning (P3.09) and lifecycle verification (P3.11), precedes delivery of this rebuild workflow.
+
 - [ ] A tenant opts into template updates or uploads a new ontology revision.
 - [ ] A full reindex refetches currently available selected sources and rebuilds graph and vector results.
 - [ ] The new version is validated before an atomic cutover; the prior version remains queryable until then.

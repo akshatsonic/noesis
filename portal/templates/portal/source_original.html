@@ -1,0 +1,6 @@
+{% extends 'portal/base.html' %}
+{% block title %}{{ item.title }} · Source{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ item.title }}</h1><p>Source {{ item.source_id }} · Revision {{ item.revision }} · <a href="{% url 'source_revision' tenant.slug item.pk %}">Inspect claims</a></p></div>
+<article class="panel"><ol>{% for number, line in lines %}<li id="L{{ number }}"><code style="white-space: pre-wrap; overflow-wrap: anywhere">{{ line }}</code></li>{% endfor %}</ol></article>
+{% endblock %}
