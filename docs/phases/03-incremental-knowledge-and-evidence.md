@@ -1,6 +1,6 @@
 # Phase 3: Incremental knowledge and evidence lifecycle
 
-**Status:** planned. Existing extraction, source claims, evidence quotes, entity review, corrections, and confidence thresholds are building blocks; they do not complete this phase.
+**Status:** implemented for the current GitHub and CLI source model. Ticket 17 still owns full rebuild validation and atomic index cutover; ticket 18 still owns extraction/retrieval quality thresholds. Slack and Confluence remain deferred.
 
 **Position:** after ingestion and claim review, before safe rebuilds, evaluation, and the full search release. Start with GitHub and CLI notes now; Slack and Confluence remain deferred. Existing source IDs and ticket numbers remain unchanged.
 
@@ -26,11 +26,15 @@ Implement P3.01–P3.05 first. Evidence retention and provenance can progress al
 
 ## Exit demonstration
 
-1. Ingest an API statement and a separate statement identifying Atlas as a service. Keep both sources and their evidence independently addressable.
+1. Ingest an API statement and a separate statement identifying Atlas with a class declared in the active ontology. Keep both sources and their evidence independently addressable.
 2. Resolve the Atlas mentions using an explicit decision or a justified matching rule. Add the type assertion without rerunning unrelated extractions or embeddings.
 3. If the API mapping was unresolved because it needed type context, reconsider that mapping and record which new assertion enabled it. Ambiguous API counts or missing names remain unresolved rather than being invented.
 4. Edit one source. Update its changed content and dependent claims while preserving independent support, evidence history according to retention policy, and human corrections.
 5. Delete or expire evidence and verify the tenant's configured behavior across stored content, graph results, vectors, and citations.
+
+The implemented path stores chunk hashes and embedding signatures per source revision, reuses unchanged vectors, records `not_attempted`, `empty`, `unresolved`, `failed`, and published outcomes, and exposes extraction dependencies and reconsideration jobs in the tenant lifecycle pages. `process_reconsiderations` is an explicit bounded worker command; deployment scheduling is an operations choice. Source deletion and expiry scrub retained quotes, snapshots, context copies, and vectors. Memgraph keeps content-free evidence tombstones after removing indexed vectors so the vector index does not return deleted nodes.
+
+Ontology impact preview compares the supported vocabulary and reports current structured claims, model proposals, affected sources, and extraction runs whose prompt context changes. It does not activate an ontology or execute a rebuild. The supported ontology remains the restricted vocabulary in ADR 0013; this phase does not add general OWL inference or claim that inference-rule impact has been computed.
 
 ## Architecture boundaries
 

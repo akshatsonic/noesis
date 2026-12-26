@@ -87,6 +87,26 @@ Each CLI note now gets an identity based on its text when `--source-id` is omitt
 
 The second command indexes a combined revision and revisits both lines. Extraction also receives a bounded set of relevant approved claims from the same tenant as background context. Quote evidence must still come from the current chunk, and references remain source scoped until reviewed. Existing notes are not automatically re-extracted when a separate note arrives; use their extraction action to revisit them.
 
+### Incremental lineage and retention
+
+The tenant's **Knowledge lifecycle** page shows source revision state, extraction outcomes, reconsideration jobs, source processing metrics, entity-resolution history, and the evidence-retention policy. Open a source's **Lineage** page to inspect its chunk hash, model and prompt versions, context dependencies, evidence, publication decision, and job history. **Preview ontology change impact** lists directly affected claims, mappings, sources, and extraction runs whose prompt context changes; previewing never activates a revision or starts a rebuild.
+
+Reconsideration jobs run explicitly in bounded batches, so a deployment can schedule the worker with its own process manager:
+
+```sh
+.venv/bin/python manage.py process_reconsiderations --tenant-slug OS --limit 20
+```
+
+Failed jobs can be retried with `--retry-failed`. Neither operation re-embeds source chunks. Configure retention days and optional normalized-text snapshots on the lifecycle page. **Apply retention expiry now** executes the current tenant policy. The CLI supports a dry run by default and requires `--apply` to purge:
+
+```sh
+.venv/bin/python manage.py expire_evidence OS
+.venv/bin/python manage.py expire_evidence OS --apply
+.venv/bin/python manage.py delete_source OS cli:note-1 --reason 'Remove obsolete note'
+```
+
+Snapshots retain normalized source text, not original binary attachments. Source deletion scrubs evidence, vectors, snapshots, extraction context copies, and source-specific identity support while preserving content-free audit IDs. See the [Phase 3 lifecycle spec](docs/phases/03-incremental-knowledge-and-evidence.md) for design boundaries and vendor references.
+
 ```sh
 docker compose --profile test up -d --wait
 python manage.py check
