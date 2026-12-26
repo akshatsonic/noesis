@@ -6,7 +6,7 @@ Noesis is an open-source platform for building tenant-owned knowledge graphs fro
 
 Any signed-in member of a tenant can upload a PDF, DOCX, Markdown, or UTF-8 text file from any source under **Add documents**. An optional source name and original URL preserve where it came from. Noesis retains the original file privately, indexes normalized text with passage links and PDF page context, and can propose ontology mappings using the active tenant ontology and confidence threshold. Scanned PDFs need OCR before upload. Files are limited to 10 MB, 100 PDF pages, and 200 extracted passages. Deleting a source also deletes its uploaded original.
 
-The portal's **Content** and **Search** pages inspect the indexed evidence. Uploads require an active ontology and working graph and embedding services. If mapping is unavailable, the document remains indexed and proposals can be retried from its content page. Google Workspace and Confluence document pulling are later connector work. The existing GitHub connector code is retained but is not part of the current portal navigation.
+The portal's **Content** and **Search** pages inspect the indexed evidence. Uploads require an active ontology and working graph and embedding services. If mapping is unavailable, the document remains indexed and proposals can be retried from its content page. Google Workspace and Confluence document pulling are later connector work. Existing connector code remains in the codebase, but connector setup is disabled in this document pilot. Set `NOESIS_CONNECTORS_ENABLED=1` to reopen it for development or existing installations.
 
 See the [implementation roadmap](ROADMAP.md), [glossary](GLOSSARY.md), [architecture decisions](docs/adr/), and [agent tickets](docs/tickets/).
 

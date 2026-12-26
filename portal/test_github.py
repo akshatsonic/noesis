@@ -85,7 +85,7 @@ class GitHubCredentialPolicyTests(SimpleTestCase):
             validate_tenant_credentials(SimpleNamespace(slug='other'), 'github', {})
 
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from portal.graph import VECTOR_DIMENSION
@@ -93,6 +93,7 @@ from portal.models import Membership, OntologyVersion, Tenant
 from portal.ontology import TEMPLATE
 
 
+@override_settings(NOESIS_CONNECTORS_ENABLED=True)
 class GitHubProductFlowTests(TestCase):
     def test_install_inspect_search_and_correct_github_claim(self):
         tenant = Tenant.objects.create(name='Code team', slug='code-team')

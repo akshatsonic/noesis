@@ -100,6 +100,10 @@ class DocumentUploadTests(TestCase):
         self.assertContains(response, 'Activate an ontology first')
         self.assertFalse(UploadedDocument.objects.exists())
 
+    def test_connector_setup_is_not_exposed_in_document_pilot(self):
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(reverse('connector_setup', args=[self.tenant.slug])).status_code, 404)
+
     def test_uploaded_document_reaches_graph_and_cited_search(self):
         self.client.force_login(self.user)
         vector = [1.0] + [0.0] * (VECTOR_DIMENSION - 1)

@@ -263,6 +263,8 @@ def index_example(request, slug):
 @login_required
 def connectors(request, slug):
     tenant = member_tenant(request, slug)
+    if not settings.NOESIS_CONNECTORS_ENABLED:
+        raise Http404
     installations = ConnectorInstallation.objects.filter(tenant=tenant).order_by('connector_key', 'source_key')
     context = {'tenant': tenant, 'installations': installations,
                'config_json': '{\n  "catalog": "product-releases"\n}'}
@@ -316,6 +318,8 @@ def connectors(request, slug):
 @require_POST
 def connector_sync(request, slug, installation_id):
     tenant = member_tenant(request, slug)
+    if not settings.NOESIS_CONNECTORS_ENABLED:
+        raise Http404
     installation = get_object_or_404(ConnectorInstallation, tenant=tenant, pk=installation_id)
     try:
         sync_source(installation)

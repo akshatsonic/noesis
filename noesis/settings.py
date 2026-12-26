@@ -117,6 +117,7 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 MEDIA_ROOT = Path(os.environ.get('NOESIS_MEDIA_ROOT', BASE_DIR / '.data' / 'uploads'))
+NOESIS_CONNECTORS_ENABLED = os.environ.get('NOESIS_CONNECTORS_ENABLED', '0') == '1'
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'tenant_list'
 LOGOUT_REDIRECT_URL = 'login'
