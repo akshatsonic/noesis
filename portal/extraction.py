@@ -231,15 +231,21 @@ def extract_proposals(tenant, ontology, item, chunks):
                     'missing_context', 'ambiguous_identity', 'unsupported_property', 'conflicting_support', 'no_supported_mapping'}
                     or not isinstance(entry.get('evidence'), str) or entry['evidence'] not in chunk.text):
                     raise ExtractionError('Unresolved extraction evidence must exactly match source text.')
+            accepted = 0
+            skipped_direction = False
             for claim in result['claims']:
                 proposal = _validate(claim, chunk, tenant, item, classes, objects, literals)
+                if proposal is None:
+                    skipped_direction = True
+                    continue
+                accepted += 1
                 marker = (json.dumps(proposal['statement_data'], sort_keys=True), chunk.key,
                           proposal['start'], proposal['end'])
                 if marker not in seen:
                     seen.add(marker)
                     proposals.append({**proposal, 'model': model, 'run_id': run.pk if run else None})
-            status = 'validated' if result['claims'] else ('unresolved' if unresolved_result else 'empty')
-            reason = unresolved_result[0]['reason'] if unresolved_result else ('' if result['claims'] else 'no_supported_mapping')
+            status = 'validated' if accepted else ('unresolved' if unresolved_result or skipped_direction else 'empty')
+            reason = unresolved_result[0]['reason'] if unresolved_result else ('' if accepted else 'no_supported_mapping')
             finish_run(run, status, reason=reason, candidates=result['claims'] + unresolved_result,
                        model_version=result.get('_noesis_model_version', ''))
         except Exception as exc:
@@ -290,6 +296,13 @@ def _validate(claim, chunk, tenant, item, classes, objects, literals):
         raise ExtractionError('Extraction subject is not present in its evidence.')
     if predicate != str(RDF.type) and claim['object'].casefold() not in evidence.casefold():
         raise ExtractionError('Extraction object is not present in its evidence.')
+    if predicate.rsplit('#', 1)[-1].casefold() == 'dependson' and not literal:
+        direction = re.search(r'\bdepends\s+on\b', evidence, flags=re.IGNORECASE)
+        if direction:
+            subject_position = evidence.casefold().find(claim['subject'].casefold())
+            object_position = evidence.casefold().rfind(claim['object'].casefold())
+            if not (subject_position < direction.start() and object_position >= direction.end()):
+                return None  # The explicit dependency sentence supports the other direction.
     prefix = f'https://noesis.example/entity/{tenant.graph_id}/{quote(item.source_id, safe="")}/'
     subject = URIRef(prefix + quote(claim['subject'].strip().casefold(), safe=''))
     obj = (Literal(claim['object']) if literal else URIRef(claim['object'])

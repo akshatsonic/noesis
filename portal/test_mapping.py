@@ -67,8 +67,9 @@ class MappingReviewTests(TestCase):
                 return False
             def read(self, limit):
                 return json.dumps(self.value).encode()
+        claims = claim if isinstance(claim, list) else [claim]
         return [Response({'model_info': {'general.architecture': 'gemma2'}}),
-                Response({'message': {'content': json.dumps({'claims': [claim]})}})]
+                Response({'message': {'content': json.dumps({'claims': claims})}})]
 
     def sentence_claim(self):
         return {'subject': 'Atlas', 'predicate': str(EX.dependsOn), 'object': 'Search',
@@ -85,6 +86,18 @@ class MappingReviewTests(TestCase):
         self.assertContains(queue, 'Atlas depends on Search.')
         self.assertContains(queue, 'pending')
         self.assertEqual(GraphStore().all_claims(self.tenant), [])
+
+    def test_explicit_dependency_does_not_publish_reverse_model_claim(self):
+        self.proposal.delete()
+        forward = {**self.sentence_claim(), 'confidence': 1.0}
+        reverse_claim = {**forward, 'subject': 'Search', 'object': 'Atlas'}
+        with patch('portal.extraction.urllib.request.build_opener') as build:
+            build.return_value.open.side_effect = self.extraction_response([forward, reverse_claim])
+            response = self.client.post(reverse('extract_source', args=[self.tenant.slug, self.source.pk]))
+        self.assertEqual(response.status_code, 302)
+        claims = GraphStore().all_claims(self.tenant)
+        self.assertEqual(len(claims), 1)
+        self.assertTrue(claims[0].statement.object.endswith('/search'))
 
     def test_threshold_publishes_high_confidence_and_leaves_lower_for_review(self):
         self.proposal.delete()
