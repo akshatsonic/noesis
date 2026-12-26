@@ -1,10 +1,10 @@
 # Noesis implementation roadmap
 
-Noesis builds a tenant-owned knowledge graph from GitHub, Slack, and Confluence. Customer ontologies guide extraction; every extracted RDF statement retains source claims and evidence. The first product is an administrator portal. End-user GraphRAG search follows after an evidence-based evaluation.
+Noesis builds a tenant-owned knowledge graph from documents. Customer ontologies guide extraction; every extracted RDF statement retains source claims and evidence. The current product path accepts manual PDF, DOCX, Markdown, and text uploads from any source. Google Workspace, Confluence, and GitHub pulling are deferred until the document workflow and retrieval quality are validated.
 
 ## Delivery order
 
-**GitHub to search skeleton:** Selected GitHub branch ingestion (05), durable claim corrections (14), entity review (15), and configurable conflict handling (16) are implemented on the current branch. An administrator-only, cited search skeleton (19) is available early to exercise the product end to end. Ticket 19 remains partial until ticket 18 evaluation and release thresholds are complete. See [the session checklist](docs/SESSION_TASKS.md) and the README demo flow. Slack and Confluence are deferred.
+**Document-first pilot:** Manual tenant-private uploads now feed the evidence, ontology mapping, review, and cited search path. The earlier selected GitHub branch connector (05) remains in the codebase but is not the primary product flow; history and automatic sync (06–07) are deferred. An administrator-only, cited search skeleton (19) is available to exercise the product end to end. Ticket 19 remains partial until ticket 18 evaluation and release thresholds are complete.
 
 **Merged foundation:** Tickets 01–04 are implemented and merged across [PR #20](https://github.com/akshatsonic/noesis/pull/20), [PR #21](https://github.com/akshatsonic/noesis/pull/21), and [PR #24](https://github.com/akshatsonic/noesis/pull/24). This includes the tenant admin portal and approvals, ontology upload and modelling, the end-to-end example source path, and the public connector interface.
 
@@ -50,7 +50,7 @@ The [phase plan and task checklist](docs/phases/03-incremental-knowledge-and-evi
 - Update changed chunks, formalize evidence retention, and persist extraction provenance (P3.06–P3.08).
 - Preview ontology-change impact, enforce permissions and deletion, and expose/test lineage (P3.09–P3.11).
 
-Start with P3.01–P3.05. The exit demonstration adds a separate Atlas type assertion, resolves identity, and revisits only dependent unresolved mappings while preserving unrelated claims and embeddings. Source evidence remains independently addressable; optional original-file snapshots follow tenant retention policy. This phase is planned, rather than complete through the existing append/context conveniences.
+P3.01–P3.11 are implemented for GitHub and CLI sources. The manual document path uses the same evidence lifecycle; document-specific extraction and retrieval quality still need ticket 18 evaluation. Source evidence remains independently addressable; optional original-file snapshots follow tenant retention policy.
 
 ### 4. Rebuild and measure
 

@@ -8,7 +8,7 @@
   </div>
   <dl class="overview-metrics">
     <div><dt>Indexed source revisions</dt><dd>{{ content_count }}</dd></div>
-    <div><dt>Installed connectors</dt><dd>{{ connector_count }}</dd></div>
+    <div><dt>Uploaded documents</dt><dd>{{ document_count }}</dd></div>
     <div><dt>Approved destinations</dt><dd>{{ approved_count }} <small>/ {{ destinations|length }}</small></dd></div>
   </dl>
 </section>
@@ -23,12 +23,8 @@
       <a href="{% url 'ontology' tenant.slug %}">Manage ontology</a>
     </div>
     <div class="tool-row">
-      <div><h3>Source connectors</h3><p>Discover and sync sources.</p></div>
-      <a href="{% url 'connector_setup' tenant.slug %}">Manage connectors</a>
-    </div>
-    <div class="tool-row">
-      <div><h3>Example source</h3><p>Index a sample product note.</p></div>
-      <form method="post" action="{% url 'index_example' tenant.slug %}">{% csrf_token %}<button class="secondary">Index example item</button></form>
+      <div><h3>Add documents</h3><p>Upload PDFs, DOCX, Markdown, or text from any source.</p></div>
+      <a href="{% url 'document_upload' tenant.slug %}">Upload a document</a>
     </div>
   </section>
   <section class="panel">
@@ -54,7 +50,7 @@
     {% else %}<p class="badge">Approval required</p><form method="post" action="{% url 'approve_destination' tenant.slug destination.kind %}">{% csrf_token %}<input type="hidden" name="url" value="{{ destination.url }}"><button>Approve destination</button></form>{% endif %}
   </article>{% endfor %}</div>
 </section>
-<section class="panel access-panel"><div><h2>Administrator access</h2><p>Tenant administrators can inspect ingested content.</p></div>
+<section class="panel access-panel"><div><h2>Tenant access</h2><p>Signed-in tenant members can upload and inspect documents.</p></div>
   <form method="post" action="{% url 'rotate_join_code' tenant.slug %}">{% csrf_token %}<button class="secondary">Generate a new join code</button></form>
 </section>
 {% endblock %}

@@ -2,9 +2,9 @@
 {% block title %}Search · {{ tenant.name }}{% endblock %}
 {% block content %}
 <div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / Search</p>
-<h1>Ask your knowledge graph</h1><p>Search source evidence and connected claims. Available to tenant administrators.</p></div>
-<section class="panel"><form method="get"><label for="question">Product question</label>
-<input id="question" name="q" value="{{ question }}" maxlength="1000" required placeholder="What does Atlas depend on?">
+<h1>Ask your knowledge graph</h1><p>Search document evidence and connected claims in this tenant.</p></div>
+<section class="panel"><form method="get"><label for="question">Question</label>
+<input id="question" name="q" value="{{ question }}" maxlength="1000" required placeholder="What does the setup guide say about deployment?">
 <button type="submit">Search</button></form></section>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 {% if result %}

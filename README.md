@@ -1,6 +1,12 @@
 # Noesis
 
-Noesis is an open-source platform for building tenant-owned knowledge graphs from connected sources using customer ontologies. The administrator portal now includes ontology selection and a one-item example ingestion path.
+Noesis is an open-source platform for building tenant-owned knowledge graphs from documents using customer ontologies. The current product path starts with manual document uploads; connector-based pulling can follow later.
+
+## Document-first pilot
+
+Any signed-in member of a tenant can upload a PDF, DOCX, Markdown, or UTF-8 text file from any source under **Add documents**. An optional source name and original URL preserve where it came from. Noesis retains the original file privately, indexes normalized text with passage links and PDF page context, and can propose ontology mappings using the active tenant ontology and confidence threshold. Scanned PDFs need OCR before upload. Files are limited to 10 MB, 100 PDF pages, and 200 extracted passages. Deleting a source also deletes its uploaded original.
+
+The portal's **Content** and **Search** pages inspect the indexed evidence. Uploads require an active ontology and working graph and embedding services. If mapping is unavailable, the document remains indexed and proposals can be retried from its content page. Google Workspace and Confluence document pulling are later connector work. The existing GitHub connector code is retained but is not part of the current portal navigation.
 
 See the [implementation roadmap](ROADMAP.md), [glossary](GLOSSARY.md), [architecture decisions](docs/adr/), and [agent tickets](docs/tickets/).
 
@@ -8,7 +14,7 @@ Contributors can add source integrations through the [public connector interface
 
 ## GitHub to search skeleton
 
-The portal also supports selected GitHub branch ingestion, durable claim review, and a separate **Search** page for tenant administrators. This is a product skeleton; quantitative retrieval evaluation and access for non-administrators are pending.
+An earlier GitHub ingestion skeleton, durable claim review, and a separate **Search** page remain in the codebase. Quantitative retrieval evaluation and a broader access model are pending.
 
 1. Create a tenant and activate the provided ontology as above.
 2. Open **Connectors**, enter a GitHub repository (`owner/repository`) and branch, discover it, and install/sync the selected source. For private repositories, configure a server environment variable such as `NOESIS_GITHUB_TOKEN_ACME` and enter its name. Grant the token read access only to the selected repository. See [connector configuration](docs/connectors.md).
@@ -53,7 +59,7 @@ This Compose setup runs the portal, Memgraph, and Ollama on one computer. It bin
    docker compose exec ollama ollama pull gemma2:2b
    ```
 
-7. Open <http://127.0.0.1:8000/>. Create an account and tenant. Then activate an ontology and select **Index example item**.
+7. Open <http://127.0.0.1:8000/>. Create an account and tenant, activate an ontology, then open **Add documents** and upload a text document or PDF.
 
 Run `docker compose ps` to check the services. Run `docker compose logs -f web` to view portal logs. Run `docker compose down` to stop the services. This keeps their data volumes. Run `docker compose down -v` only when you want to delete the portal database, graph data, and local model files.
 

@@ -26,8 +26,8 @@
     <nav class="workspace-nav" aria-label="Workspace">
       <a href="{% url 'tenant_home' tenant.slug %}" {% if route == 'tenant_home' %}aria-current="page"{% endif %}>Overview</a>
       <a href="{% url 'ontology' tenant.slug %}" {% if route == 'ontology' %}aria-current="page"{% endif %}>Ontology</a>
+      <a href="{% url 'document_upload' tenant.slug %}" {% if route == 'document_upload' or route == 'document_detail' %}aria-current="page"{% endif %}>Add documents</a>
       <a href="{% url 'source_list' tenant.slug %}" {% if route == 'source_list' or route == 'source_revision' %}aria-current="page"{% endif %}>Content</a>
-      <a href="{% url 'connector_setup' tenant.slug %}" {% if route == 'connector_setup' %}aria-current="page"{% endif %}>Connectors</a>
       <a href="{% url 'review_queue' tenant.slug %}" {% if route == 'review_queue' %}aria-current="page"{% endif %}>Review claims</a>
       <a href="{% url 'mapping_queue' tenant.slug %}" {% if route == 'mapping_queue' %}aria-current="page"{% endif %}>Ontology mappings</a>
       <a href="{% url 'search' tenant.slug %}" {% if route == 'search' %}aria-current="page"{% endif %}>Search</a>
@@ -35,7 +35,10 @@
     </nav>
     {% endwith %}
     {% endif %}
-    <main id="main-content">{% block content %}{% endblock %}</main>
+    <main id="main-content">
+      {% if messages %}{% for message in messages %}<p class="panel notice" role="status">{{ message }}</p>{% endfor %}{% endif %}
+      {% block content %}{% endblock %}
+    </main>
   </div>
   </div>
 </body>

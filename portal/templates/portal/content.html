@@ -2,6 +2,7 @@
 {% block title %}Ingested content{% endblock %}
 {% block content %}
 <div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / Content</p><h1>Ingested content</h1></div>
+<p><a class="button" href="{% url 'document_upload' tenant.slug %}">Add a document</a></p>
 {% if property_name %}
 <section class="panel">
   <h2>Evidence for {{ property_name }}</h2>
@@ -16,6 +17,6 @@
 </section>
 {% else %}
 <div class="panel">{% for item in items %}<p><a href="{% url 'source_revision' tenant.slug item.pk %}">{{ item.title }}</a> <small>Revision {{ item.revision }}</small></p>
-  {% empty %}<p>No source content has been ingested yet. Choose an ontology and index the example item from the tenant page.</p>{% endfor %}</div>
+  {% empty %}<p>No content has been ingested yet. Activate an ontology and upload a document.</p>{% endfor %}</div>
 {% endif %}
 {% endblock %}

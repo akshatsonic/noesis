@@ -12,7 +12,7 @@ from django.views.decorators.http import require_POST
 from neo4j.exceptions import ServiceUnavailable
 
 from .forms import OntologyForm, SignupForm, TenantForm
-from .models import ConnectorInstallation, DestinationApproval, Membership, OntologyVersion, SourceRevision, Tenant
+from .models import ConnectorInstallation, DestinationApproval, Membership, OntologyVersion, SourceRevision, Tenant, UploadedDocument
 from .ontology import OntologyError, TEMPLATE, describe, describe_graph, parse_ontology
 from .ingestion import EXAMPLE_CONTENT, example_item, ingest
 from .graph import GraphStore
@@ -37,7 +37,7 @@ def signup(request):
         user = form.save()
         login(request, user)
         return redirect('tenant_list')
-    return render(request, 'portal/form.html', {'form': form, 'title': 'Create admin account', 'action': 'Sign up'})
+    return render(request, 'portal/form.html', {'form': form, 'title': 'Create account', 'action': 'Sign up'})
 
 
 @login_required
@@ -100,6 +100,7 @@ def tenant_home(request, slug):
         'recent_sources': sources.order_by('-pk')[:4],
         'ontology': OntologyVersion.objects.filter(tenant=tenant, active=True).first(),
         'connector_count': ConnectorInstallation.objects.filter(tenant=tenant).count(),
+        'document_count': UploadedDocument.objects.filter(tenant=tenant, status='ready').count(),
     })
 
 

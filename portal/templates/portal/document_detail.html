@@ -1,0 +1,16 @@
+{% extends 'portal/base.html' %}
+{% block title %}{{ document.original_name }}{% endblock %}
+{% block content %}
+<div class="page-head"><p class="eyebrow"><a href="{% url 'tenant_home' tenant.slug %}">{{ tenant.name }}</a> / <a href="{% url 'document_upload' tenant.slug %}">Documents</a></p>
+  <h1>{{ document.original_name }}</h1><p>Status: {{ document.status }} · Uploaded by {{ document.uploaded_by.username }}</p>
+  {% if document.source_label %}<p>Source: {{ document.source_label }}{% if document.source_url %} · <a href="{{ document.source_url }}" rel="noopener noreferrer">Original source ↗</a>{% endif %}</p>{% endif %}
+  <p><a href="{% url 'document_download' tenant.slug document.id %}">Download original file</a></p></div>
+{% if revision %}
+<section class="panel"><h2>Indexed content</h2><p><a href="{% url 'source_revision' tenant.slug revision.id %}">Review claims, mappings, and lineage</a></p>
+  <div class="document-lines">{% for line in lines %}<p id="L{{ line.number }}"><small>{% if line.page %}Page {{ line.page }} · {% endif %}Passage {{ line.number }}</small> {{ line.text }}</p>{% endfor %}</div>
+</section>
+{% elif document.status == 'failed' %}
+<section class="panel"><h2>Indexing did not finish</h2><p>The original file is saved. Check the graph and model services, then retry.</p>
+  <form method="post" action="{% url 'document_retry' tenant.slug document.id %}">{% csrf_token %}<button>Retry indexing</button></form></section>
+{% endif %}
+{% endblock %}
