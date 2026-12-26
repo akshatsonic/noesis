@@ -54,6 +54,25 @@ class SourceRevision(models.Model):
         constraints = [models.UniqueConstraint(fields=['tenant', 'source_id', 'revision'], name='unique_source_revision')]
 
 
+class UploadedDocument(models.Model):
+    """A tenant-private original file and its stable ingestion identity."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    original_name = models.CharField(max_length=255)
+    file = models.FileField(upload_to='documents/%Y/%m/%d')
+    media_type = models.CharField(max_length=120)
+    source_label = models.CharField(max_length=120, blank=True)
+    source_url = models.URLField(max_length=1000, blank=True)
+    source_id = models.CharField(max_length=255)
+    status = models.CharField(max_length=20, default='pending')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['tenant', 'source_id'], name='unique_tenant_uploaded_document')]
+
+
 class ConnectorInstallation(models.Model):
     """Tenant-owned connector configuration and source-specific sync checkpoint."""
 

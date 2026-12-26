@@ -1,9 +1,13 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
 
-from . import views, review_views, search_views, mapping_views, lifecycle_views
+from . import views, review_views, search_views, mapping_views, lifecycle_views, document_views
 
 urlpatterns = [
+    path('t/<slug:slug>/documents/', document_views.document_upload, name='document_upload'),
+    path('t/<slug:slug>/documents/<uuid:document_id>/', document_views.document_detail, name='document_detail'),
+    path('t/<slug:slug>/documents/<uuid:document_id>/download/', document_views.document_download, name='document_download'),
+    path('t/<slug:slug>/documents/<uuid:document_id>/retry/', document_views.document_retry, name='document_retry'),
     path('t/<slug:slug>/lifecycle/', lifecycle_views.lifecycle, name='lifecycle'),
     path('t/<slug:slug>/lifecycle/jobs/<int:job_id>/run/', lifecycle_views.run_reconsideration, name='run_reconsideration'),
     path('t/<slug:slug>/lifecycle/expiry/', lifecycle_views.expire_evidence, name='expire_evidence'),

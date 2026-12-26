@@ -9,6 +9,7 @@ services:
       NOESIS_DEBUG: ${NOESIS_DEBUG:-1}
       NOESIS_ALLOWED_HOSTS: ${NOESIS_ALLOWED_HOSTS:-127.0.0.1,localhost,web}
       NOESIS_DATABASE_PATH: /data/db.sqlite3
+      NOESIS_MEDIA_ROOT: /data/uploads
       NOESIS_MEMGRAPH_URI: bolt://memgraph:7687
       NOESIS_EMBEDDING_BASE_URL: http://ollama:11434
       NOESIS_EXTRACTION_BASE_URL: http://ollama:11434

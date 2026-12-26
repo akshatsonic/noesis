@@ -6,6 +6,7 @@
 __pycache__/
 *.py[cod]
 db.sqlite3
+.data/
 .DS_Store
 
 frontend/node_modules/

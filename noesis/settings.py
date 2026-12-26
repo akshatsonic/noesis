@@ -116,6 +116,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+MEDIA_ROOT = Path(os.environ.get('NOESIS_MEDIA_ROOT', BASE_DIR / '.data' / 'uploads'))
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'tenant_list'
 LOGOUT_REDIRECT_URL = 'login'

@@ -87,8 +87,9 @@ def delete_source(tenant, source_id, reason='deleted'):
     """Withdraw one source and scrub retained content while keeping tombstone IDs."""
     from .dependencies import notify_source_change, sanitize_source
     from .entities import forget_source_mentions
-    from .models import MappingProposal, ReviewDecision
+    from .models import MappingProposal, ReviewDecision, UploadedDocument
     revisions = SourceRevision.objects.filter(tenant=tenant, source_id=source_id)
+    upload = UploadedDocument.objects.filter(tenant=tenant, source_id=source_id).first()
     store = GraphStore()
     claims = store.all_claims(tenant)
     exclusive_keys = ({claim.statement.key for claim in claims if claim.source_revision.source_id == source_id}
@@ -110,6 +111,13 @@ def delete_source(tenant, source_id, reason='deleted'):
         forget_source_mentions(tenant, source_id)
         SourceLifecycleEvent.objects.create(tenant=tenant, source_id=source_id,
             kind='deleted', details={'reason': reason, 'content_purged': True})
+        if upload:
+            upload.status = 'deleted'
+            upload.save(update_fields=['status'])
+    if upload and upload.file:
+        upload.file.delete(save=False)
+        upload.file = ''
+        upload.save(update_fields=['file'])
 
 
 def expire_evidence(tenant, *, now=None, dry_run=False):
